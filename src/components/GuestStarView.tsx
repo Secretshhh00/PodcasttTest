@@ -14,19 +14,38 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { HOST_AVATAR_URL } from '../data/podcastData.ts';
-import { useCameraStream } from '../hooks/useCameraStream.ts';
-import { useGuestDevicePeer } from '../hooks/useGuestStarPeer.ts';
+import {
+  useCameraStream,
+  type CameraQualityPreset,
+} from '../hooks/useCameraStream.ts';
+import {
+  useGuestDevicePeer,
+  type RelayQualityMode,
+} from '../hooks/useGuestStarPeer.ts';
 import { VideoStreamPlayer } from './VideoStreamPlayer.tsx';
 
 interface GuestStarViewProps {
   roomId: string;
 }
 
+const QUALITY_MAP_TO_RELAY: Record<CameraQualityPreset, RelayQualityMode> = {
+  fullhd: 'ultra',
+  hd: 'hd',
+  standard: 'balanced',
+};
+
+const QUALITY_LABELS: { id: CameraQualityPreset; label: string }[] = [
+  { id: 'fullhd', label: 'HD+ Tajam' },
+  { id: 'hd', label: 'HD Normal' },
+  { id: 'standard', label: 'Hemat' },
+];
+
 export const GuestStarView: React.FC<GuestStarViewProps> = ({ roomId }) => {
   const camera = useCameraStream({
     autoStart: true,
     audio: true,
     fallbackToVideoOnly: true,
+    initialQuality: 'fullhd',
   });
 
   const [guestName, setGuestName] = useState('Guest Star');
@@ -41,6 +60,7 @@ export const GuestStarView: React.FC<GuestStarViewProps> = ({ roomId }) => {
     camOff: camera.status !== 'active',
     micMuted: camera.micMuted,
     mirrored: camera.mirrored,
+    videoQuality: QUALITY_MAP_TO_RELAY[camera.qualityPreset],
   });
 
   const isJoinedOrConnecting =
@@ -139,6 +159,11 @@ export const GuestStarView: React.FC<GuestStarViewProps> = ({ roomId }) => {
               }`}
             />
             <span className="font-medium">{statusLabel}</span>
+            {camera.actualResolution && camera.status === 'active' && (
+              <span className="hidden sm:inline-block font-mono text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-400/25 px-2 py-0.5 rounded-full">
+                {camera.actualResolution.width}×{camera.actualResolution.height}
+              </span>
+            )}
           </div>
 
           {peer.stageInfo.guestMutedByHost && peer.status === 'connected' && (
@@ -323,6 +348,31 @@ export const GuestStarView: React.FC<GuestStarViewProps> = ({ roomId }) => {
                 </select>
               </div>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 py-1 border-y border-white/8">
+            <span className="text-[11px] font-medium text-zinc-400">
+              Ketajaman Video Guest Star
+            </span>
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0B0C10] border border-white/10">
+              {QUALITY_LABELS.map((q) => {
+                const active = camera.qualityPreset === q.id;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => camera.setQualityPreset(q.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {q.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">

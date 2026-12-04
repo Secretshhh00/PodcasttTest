@@ -10,6 +10,8 @@ export type GuestPeerConnectionStatus =
   | 'kicked'
   | 'error';
 
+export type RelayQualityMode = 'ultra' | 'hd' | 'balanced';
+
 export type GuestSignalPayload =
   | {
       type: 'guest:meta';
@@ -142,8 +144,75 @@ function createFallbackMediaStream(): {
   };
 }
 
+const RELAY_QUALITY_PRESETS: Record<
+  RelayQualityMode,
+  { maxDim: number; quality: number; fps: number }
+> = {
+  ultra: { maxDim: 760, quality: 0.84, fps: 12 },
+  hd: { maxDim: 640, quality: 0.8, fps: 12 },
+  balanced: { maxDim: 480, quality: 0.72, fps: 10 },
+};
+
+const WEBRTC_MAX_BITRATE: Record<RelayQualityMode, number> = {
+  ultra: 3_500_000,
+  hd: 2_500_000,
+  balanced: 1_200_000,
+};
+
+let cachedWebpMime: 'image/webp' | 'image/jpeg' | null = null;
+function getPreferredFrameMime(): 'image/webp' | 'image/jpeg' {
+  if (cachedWebpMime) return cachedWebpMime;
+  if (typeof document === 'undefined') return 'image/jpeg';
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 4;
+    testCanvas.height = 4;
+    const isWebp = testCanvas
+      .toDataURL('image/webp', 0.8)
+      .startsWith('data:image/webp');
+    cachedWebpMime = isWebp ? 'image/webp' : 'image/jpeg';
+  } catch {
+    cachedWebpMime = 'image/jpeg';
+  }
+  return cachedWebpMime;
+}
+
+function tuneVideoSenderQuality(
+  pc: RTCPeerConnection | undefined | null,
+  qualityMode: RelayQualityMode,
+) {
+  if (!pc) return;
+  const maxBitrate = WEBRTC_MAX_BITRATE[qualityMode];
+  pc.getSenders().forEach((sender) => {
+    if (sender.track?.kind !== 'video') return;
+    if ('contentHint' in sender.track) {
+      try {
+        sender.track.contentHint = 'motion';
+      } catch {
+        // Ignore
+      }
+    }
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0] = {
+        ...params.encodings[0],
+        maxBitrate,
+        maxFramerate: 30,
+        scaleResolutionDownBy: 1,
+      };
+      params.degradationPreference = 'maintain-resolution';
+      sender.setParameters(params).catch(() => undefined);
+    } catch {
+      // Ignore if browser rejects optional sender parameters
+    }
+  });
+}
+
 /**
- * Streams lightweight JPEG frames from a local MediaStream over WSS / DataChannel
+ * Streams sharp HD WebP/JPEG frames from a local MediaStream over WSS / DataChannel
  * whenever WebRTC UDP cannot traverse mobile carrier CGNAT.
  * IMPORTANT: Appends a tiny 2px off-screen <video> into document.body so iOS Safari
  * & Android Chrome do not suspend off-DOM MediaStream video decoding.
@@ -152,11 +221,22 @@ function useFrameRelaySender(options: {
   enabled: boolean;
   stream: MediaStream | null;
   onFrame: (dataUrl: string) => void;
-  fps?: number;
+  qualityMode?: RelayQualityMode;
+  getBufferedAmount?: () => number;
 }) {
-  const { enabled, stream, onFrame, fps = 9 } = options;
+  const {
+    enabled,
+    stream,
+    onFrame,
+    qualityMode = 'hd',
+    getBufferedAmount,
+  } = options;
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
+  const qualityRef = useRef<RelayQualityMode>(qualityMode);
+  qualityRef.current = qualityMode;
+  const bufferedRef = useRef(getBufferedAmount);
+  bufferedRef.current = getBufferedAmount;
 
   useEffect(() => {
     if (!enabled || !stream) return;
@@ -180,44 +260,77 @@ function useFrameRelaySender(options: {
     video.play().catch(() => undefined);
 
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const mime = getPreferredFrameMime();
     let disposed = false;
+    let timerId: number | null = null;
 
-    const timer = window.setInterval(() => {
-      if (disposed || !ctx) return;
-      if (video.paused) {
-        video.play().catch(() => undefined);
-      }
-      if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+    const tick = () => {
+      if (disposed) return;
+      const preset = RELAY_QUALITY_PRESETS[qualityRef.current];
+      const intervalMs = Math.round(1000 / preset.fps);
+
+      const buffered = bufferedRef.current?.() ?? 0;
+      if (buffered > 160_000) {
+        timerId = window.setTimeout(tick, Math.max(120, intervalMs));
         return;
       }
-      const maxDim = 320;
-      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
-      const targetW = Math.max(120, Math.round(video.videoWidth * scale));
-      const targetH = Math.max(120, Math.round(video.videoHeight * scale));
 
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
+      if (ctx) {
+        if (video.paused) {
+          video.play().catch(() => undefined);
+        }
+        if (
+          video.readyState >= 2 &&
+          video.videoWidth > 0 &&
+          video.videoHeight > 0
+        ) {
+          const adaptiveMaxDim =
+            buffered > 75_000
+              ? Math.round(preset.maxDim * 0.78)
+              : preset.maxDim;
+          const adaptiveQuality =
+            buffered > 75_000
+              ? Math.max(0.68, preset.quality - 0.08)
+              : preset.quality;
+
+          const scale = Math.min(
+            1,
+            adaptiveMaxDim / Math.max(video.videoWidth, video.videoHeight),
+          );
+          const targetW = Math.max(160, Math.round(video.videoWidth * scale));
+          const targetH = Math.max(160, Math.round(video.videoHeight * scale));
+
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(video, 0, 0, targetW, targetH);
+          try {
+            const dataUrl = canvas.toDataURL(mime, adaptiveQuality);
+            onFrameRef.current(dataUrl);
+          } catch {
+            // Ignore transient canvas export errors
+          }
+        }
       }
-      ctx.drawImage(video, 0, 0, targetW, targetH);
-      try {
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.56);
-        onFrameRef.current(dataUrl);
-      } catch {
-        // Ignore transient canvas export errors
-      }
-    }, Math.round(1000 / fps));
+
+      timerId = window.setTimeout(tick, intervalMs);
+    };
+
+    timerId = window.setTimeout(tick, 80);
 
     return () => {
       disposed = true;
-      window.clearInterval(timer);
+      if (timerId !== null) window.clearTimeout(timerId);
       video.srcObject = null;
       if (video.parentNode) {
         video.parentNode.removeChild(video);
       }
     };
-  }, [enabled, fps, stream]);
+  }, [enabled, stream]);
 }
 
 /**
@@ -448,6 +561,12 @@ export function useStageGuestPeer(options: {
       Boolean(localStream) &&
       (relayGuestConnected || Boolean(activeCallRef.current)),
     stream: localStream,
+    qualityMode: 'hd',
+    getBufferedAmount: () =>
+      Math.max(
+        cloudRelayRef.current?.getBufferedAmount() ?? 0,
+        wsRelayRef.current?.bufferedAmount ?? 0,
+      ),
     onFrame: (frame) => {
       if (activeDataRef.current?.open) {
         try {
@@ -479,6 +598,7 @@ export function useStageGuestPeer(options: {
           sender.replaceTrack(audioTrack).catch(() => undefined);
         }
       });
+      tuneVideoSenderQuality(call.peerConnection, 'hd');
     }
 
     if (answeredWithFallbackRef.current) {
@@ -669,10 +789,14 @@ export function useStageGuestPeer(options: {
         }
 
         call.answer(answerStream);
+        tuneVideoSenderQuality(call.peerConnection, 'hd');
 
         if (call.peerConnection) {
           call.peerConnection.oniceconnectionstatechange = () => {
             const iceState = call.peerConnection?.iceConnectionState;
+            if (iceState === 'connected' || iceState === 'completed') {
+              tuneVideoSenderQuality(call.peerConnection, 'hd');
+            }
             if (iceState === 'failed') {
               call.peerConnection?.restartIce?.();
             }
@@ -796,8 +920,20 @@ export function useGuestDevicePeer(options: {
   camOff: boolean;
   micMuted: boolean;
   mirrored: boolean;
+  videoQuality?: RelayQualityMode;
 }) {
-  const { roomId, localStream, guestName, camOff, micMuted, mirrored } = options;
+  const {
+    roomId,
+    localStream,
+    guestName,
+    camOff,
+    micMuted,
+    mirrored,
+    videoQuality = 'ultra',
+  } = options;
+
+  const videoQualityRef = useRef<RelayQualityMode>(videoQuality);
+  videoQualityRef.current = videoQuality;
 
   const [status, setStatus] = useState<GuestPeerConnectionStatus>('idle');
   const [hostStream, setHostStream] = useState<MediaStream | null>(null);
@@ -902,7 +1038,7 @@ export function useGuestDevicePeer(options: {
   const isActivelyJoined =
     status === 'connecting' || status === 'connected' || status === 'waiting_stage';
 
-  // Stream Guest Star camera frames over WSS/DataChannel whenever Stage needs them
+  // Stream sharp HD Guest Star camera frames over WSS/DataChannel whenever Stage needs them
   useFrameRelaySender({
     enabled:
       isActivelyJoined &&
@@ -911,6 +1047,12 @@ export function useGuestDevicePeer(options: {
       stageNeedsFrames &&
       (cloudRelayOpen || wsRelayOpen || dataConnOpen),
     stream: localStream,
+    qualityMode: videoQuality,
+    getBufferedAmount: () =>
+      Math.max(
+        cloudRelayRef.current?.getBufferedAmount() ?? 0,
+        wsRelayRef.current?.bufferedAmount ?? 0,
+      ),
     onFrame: (frame) => {
       if (dataRef.current?.open) {
         try {
@@ -1081,9 +1223,14 @@ export function useGuestDevicePeer(options: {
         return;
       }
 
+      tuneVideoSenderQuality(call.peerConnection, videoQualityRef.current);
+
       if (call.peerConnection) {
         call.peerConnection.oniceconnectionstatechange = () => {
           const iceState = call.peerConnection?.iceConnectionState;
+          if (iceState === 'connected' || iceState === 'completed') {
+            tuneVideoSenderQuality(call.peerConnection, videoQualityRef.current);
+          }
           if (iceState === 'failed') {
             call.peerConnection?.restartIce?.();
           }
@@ -1263,8 +1410,9 @@ export function useGuestDevicePeer(options: {
           sender.replaceTrack(audioTrack).catch(() => undefined);
         }
       });
+      tuneVideoSenderQuality(call.peerConnection, videoQualityRef.current);
     }
-  }, [localStream, startWebRtcPeer]);
+  }, [localStream, startWebRtcPeer, videoQuality]);
 
   const joinLive = useCallback(() => {
     joinedWantedRef.current = true;

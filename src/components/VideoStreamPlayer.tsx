@@ -37,13 +37,18 @@ export const VideoStreamPlayer: React.FC<VideoStreamPlayerProps> = ({
   const decodedCallbackRef = useRef(onDecodedVideoChange);
   decodedCallbackRef.current = onDecodedVideoChange;
 
+  const fallbackFrameRef = useRef(fallbackFrame);
+  fallbackFrameRef.current = fallbackFrame;
+
   const updateDecoded = useCallback((el: HTMLVideoElement | null) => {
+    const minW = fallbackFrameRef.current ? 320 : 65;
+    const minH = fallbackFrameRef.current ? 240 : 65;
     const ok = Boolean(
       el &&
         el.srcObject &&
         el.readyState >= 2 &&
-        el.videoWidth > 64 &&
-        el.videoHeight > 64,
+        el.videoWidth >= minW &&
+        el.videoHeight >= minH,
     );
     setHasDecodedVideo((prev) => {
       if (prev !== ok) {
@@ -157,6 +162,7 @@ export const VideoStreamPlayer: React.FC<VideoStreamPlayerProps> = ({
         <img
           src={fallbackFrame}
           alt="Live camera feed"
+          decoding="sync"
           className={`absolute inset-0 z-10 ${className} ${
             mirrored ? '-scale-x-100' : ''
           }`}

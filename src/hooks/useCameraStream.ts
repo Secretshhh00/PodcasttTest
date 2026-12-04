@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type CameraStatus = 'idle' | 'requesting' | 'active' | 'off' | 'error';
+export type CameraQualityPreset = 'fullhd' | 'hd' | 'standard';
 
 interface UseCameraStreamOptions {
   autoStart?: boolean;
   audio?: boolean;
   fallbackToVideoOnly?: boolean;
+  initialQuality?: CameraQualityPreset;
 }
+
+const QUALITY_TARGETS: Record<
+  CameraQualityPreset,
+  { width: number; height: number; frameRate: number }
+> = {
+  fullhd: { width: 1920, height: 1080, frameRate: 30 },
+  hd: { width: 1280, height: 720, frameRate: 30 },
+  standard: { width: 854, height: 480, frameRate: 24 },
+};
 
 export function useCameraStream({
   autoStart = true,
   audio = false,
   fallbackToVideoOnly = true,
+  initialQuality = 'hd',
 }: UseCameraStreamOptions = {}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -27,6 +39,15 @@ export function useCameraStream({
   const [hasAudioTrack, setHasAudioTrack] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [qualityPreset, setQualityPresetState] =
+    useState<CameraQualityPreset>(initialQuality);
+  const [actualResolution, setActualResolution] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const qualityRef = useRef<CameraQualityPreset>(initialQuality);
+  qualityRef.current = qualityPreset;
 
   const stopTracks = useCallback(() => {
     if (streamRef.current) {
@@ -35,6 +56,7 @@ export function useCameraStream({
     }
     setStream(null);
     setHasAudioTrack(false);
+    setActualResolution(null);
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
@@ -54,8 +76,30 @@ export function useCameraStream({
     }
   }, [selectedDeviceId]);
 
+  const updateResolutionFromStream = useCallback((mediaStream: MediaStream) => {
+    const track = mediaStream.getVideoTracks()[0];
+    if (!track) {
+      setActualResolution(null);
+      return;
+    }
+    try {
+      const settings = track.getSettings();
+      if (settings.width && settings.height) {
+        setActualResolution({
+          width: settings.width,
+          height: settings.height,
+        });
+      }
+    } catch {
+      // Ignore getSettings failure
+    }
+  }, []);
+
   const startCamera = useCallback(
-    async (deviceIdOverride?: string) => {
+    async (
+      deviceIdOverride?: string,
+      qualityOverride?: CameraQualityPreset,
+    ) => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setStatus('error');
         setErrorMessage(
@@ -69,17 +113,21 @@ export function useCameraStream({
       setErrorMessage(null);
 
       const targetDeviceId = deviceIdOverride ?? selectedDeviceId;
+      const preset = qualityOverride ?? qualityRef.current;
+      const target = QUALITY_TARGETS[preset];
 
       const videoConstraints: MediaTrackConstraints = targetDeviceId
         ? {
             deviceId: { exact: targetDeviceId },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: target.width },
+            height: { ideal: target.height },
+            frameRate: { ideal: target.frameRate },
           }
         : {
             facingMode: 'user',
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: target.width },
+            height: { ideal: target.height },
+            frameRate: { ideal: target.frameRate },
           };
 
       const audioConstraints: boolean | MediaTrackConstraints = audio
@@ -121,13 +169,25 @@ export function useCameraStream({
             errName === 'NotFoundError' ||
             errName === 'ConstraintNotSatisfiedError'
           ) {
-            nextStream = await requestMedia({ facingMode: 'user' }).catch(() =>
-              requestMedia(true),
-            );
+            nextStream = await requestMedia({
+              facingMode: 'user',
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            }).catch(() => requestMedia(true));
           } else {
             throw constraintErr;
           }
         }
+
+        nextStream.getVideoTracks().forEach((t) => {
+          if ('contentHint' in t) {
+            try {
+              t.contentHint = 'motion';
+            } catch {
+              // Ignore unsupported contentHint
+            }
+          }
+        });
 
         nextStream.getAudioTracks().forEach((t) => {
           t.enabled = !micMuted;
@@ -136,6 +196,7 @@ export function useCameraStream({
         streamRef.current = nextStream;
         setStream(nextStream);
         setHasAudioTrack(nextStream.getAudioTracks().length > 0);
+        updateResolutionFromStream(nextStream);
 
         if (videoRef.current) {
           videoRef.current.srcObject = nextStream;
@@ -162,7 +223,34 @@ export function useCameraStream({
       refreshDevices,
       selectedDeviceId,
       stopTracks,
+      updateResolutionFromStream,
     ],
+  );
+
+  const setQualityPreset = useCallback(
+    async (nextQuality: CameraQualityPreset) => {
+      setQualityPresetState(nextQuality);
+      qualityRef.current = nextQuality;
+      if (status !== 'active' || !streamRef.current) return;
+
+      const videoTrack = streamRef.current.getVideoTracks()[0];
+      const target = QUALITY_TARGETS[nextQuality];
+      if (videoTrack?.applyConstraints) {
+        try {
+          await videoTrack.applyConstraints({
+            width: { ideal: target.width },
+            height: { ideal: target.height },
+            frameRate: { ideal: target.frameRate },
+          });
+          updateResolutionFromStream(streamRef.current);
+          return;
+        } catch {
+          // Fallback to clean camera restart if applyConstraints is rejected
+        }
+      }
+      await startCamera(undefined, nextQuality);
+    },
+    [startCamera, status, updateResolutionFromStream],
   );
 
   const setMicMuted = useCallback((muted: boolean) => {
@@ -236,6 +324,9 @@ export function useCameraStream({
     devices,
     selectedDeviceId,
     switchDevice,
+    qualityPreset,
+    setQualityPreset,
+    actualResolution,
     startCamera,
     turnOffCamera,
     toggleCamera,

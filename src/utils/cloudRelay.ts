@@ -124,6 +124,10 @@ export class CloudRelayClient {
     return this.connected && this.ws?.readyState === WebSocket.OPEN;
   }
 
+  public getBufferedAmount(): number {
+    return this.ws?.bufferedAmount ?? 0;
+  }
+
   public publish(topic: string, payload: unknown): boolean {
     if (!this.isOpen() || !this.ws) return false;
     try {
