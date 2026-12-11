@@ -469,7 +469,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           <span>{state.guestStar.enabled ? '2-Cam Split' : 'Solo Cam'}</span>
         </button>
 
-        {state.guestStar.enabled && stageGuestPeer.guestStream && (
+        {state.guestStar.enabled &&
+          (stageGuestPeer.guestStream || stageGuestPeer.guestFallbackFrame) && (
           <button
             type="button"
             onClick={() =>

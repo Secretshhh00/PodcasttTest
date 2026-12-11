@@ -282,10 +282,6 @@ export class CloudRelayClient {
         // CONNACK
         const returnCode = packetBody.length >= 2 ? packetBody[1] : 1;
         if (returnCode === 0) {
-          if (this.connectTimeoutTimer !== null) {
-            window.clearTimeout(this.connectTimeoutTimer);
-            this.connectTimeoutTimer = null;
-          }
           const subId = this.packetId++;
           try {
             ws.send(buildSubscribePacket(subId, this.options.subscribeTopic));
@@ -293,8 +289,6 @@ export class CloudRelayClient {
             ws.close();
             return;
           }
-          this.connected = true;
-          this.options.onStatusChange?.(true);
           this.pingTimer = window.setInterval(() => {
             if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
               try {
@@ -306,6 +300,16 @@ export class CloudRelayClient {
           }, 18000);
         } else {
           ws.close();
+        }
+      } else if (packetType === 9) {
+        // SUBACK — broker subscription is now active
+        if (this.connectTimeoutTimer !== null) {
+          window.clearTimeout(this.connectTimeoutTimer);
+          this.connectTimeoutTimer = null;
+        }
+        if (!this.connected) {
+          this.connected = true;
+          this.options.onStatusChange?.(true);
         }
       } else if (packetType === 3) {
         // PUBLISH

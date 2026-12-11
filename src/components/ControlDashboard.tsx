@@ -61,7 +61,11 @@ import { GiftVisual } from './GiftVisual.tsx';
 
 interface ControlDashboardProps {
   state: LiveState;
+  studioMode: 'dashboard' | 'panel';
   isConnected: boolean;
+  cloudConnected: boolean;
+  remoteStageOnline: boolean;
+  remotePanelOnline: boolean;
   onSetAspectMode: (mode: AspectMode) => void;
   onSetHudScale: (scale: HudScale) => void;
   onPatchState: (patch: Partial<LiveState>) => void;
@@ -78,6 +82,7 @@ interface ControlDashboardProps {
   onAddQa: (author: string, topic: string, question: string) => void;
   onRemoveQa: (qaId: string) => void;
   onOpenInlineStage: () => void;
+  onSwitchToPanelMode: () => void;
 }
 
 const SPEED_BASE_MS: Record<ChatSpeed, number> = {
@@ -96,7 +101,11 @@ function formatDuration(startedAt: number | null, now: number): string {
 
 export const ControlDashboard: React.FC<ControlDashboardProps> = ({
   state,
+  studioMode,
   isConnected,
+  cloudConnected,
+  remoteStageOnline,
+  remotePanelOnline,
   onSetAspectMode,
   onSetHudScale,
   onPatchState,
@@ -113,10 +122,12 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
   onAddQa,
   onRemoveQa,
   onOpenInlineStage,
+  onSwitchToPanelMode,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [linkCopied, setLinkCopied] = useState(false);
   const [guestLinkCopied, setGuestLinkCopied] = useState(false);
+  const [panelLinkCopied, setPanelLinkCopied] = useState(false);
 
   // Phased English Chat Sequencer (ON by default for lively natural flow!)
   const [activePhaseId, setActivePhaseId] = useState<string>(CHAT_PHASES[0].id);
@@ -160,6 +171,15 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
+
+  // If Device 3 (?mode=panel) connects remotely while Device 1 setup dashboard is open, pause auto-timers on setup tab to prevent double chat/gifts
+  useEffect(() => {
+    if (studioMode === 'dashboard' && remotePanelOnline) {
+      setIsAutoPlaying(false);
+      setAutoRandomGifts(false);
+      setAmbientHeartsOn(false);
+    }
+  }, [remotePanelOnline, studioMode]);
 
   const currentPhase: ChatPhase = useMemo(
     () => CHAT_PHASES.find((p) => p.id === activePhaseId) ?? CHAT_PHASES[0],
@@ -304,6 +324,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
   const stagePath = `${import.meta.env.BASE_URL}?mode=stage&room=${state.guestStar.roomId}`;
   const guestInvitePath = `${import.meta.env.BASE_URL}?mode=guest&room=${state.guestStar.roomId}`;
+  const panelPath = `${import.meta.env.BASE_URL}?mode=panel&room=${state.guestStar.roomId}`;
 
   const stageUrl = useMemo(() => {
     if (typeof window === 'undefined') return stagePath;
@@ -314,6 +335,11 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
     if (typeof window === 'undefined') return guestInvitePath;
     return `${window.location.origin}${guestInvitePath}`;
   }, [guestInvitePath]);
+
+  const panelUrl = useMemo(() => {
+    if (typeof window === 'undefined') return panelPath;
+    return `${window.location.origin}${panelPath}`;
+  }, [panelPath]);
 
   const handleCopyStageUrl = async () => {
     try {
@@ -330,6 +356,16 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
       await navigator.clipboard.writeText(guestInviteUrl);
       setGuestLinkCopied(true);
       window.setTimeout(() => setGuestLinkCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleCopyPanelUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(panelUrl);
+      setPanelLinkCopied(true);
+      window.setTimeout(() => setPanelLinkCopied(false), 1800);
     } catch {
       // Ignore clipboard failure
     }
@@ -386,58 +422,90 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
     <div className="min-h-screen bg-[#0B0C10] text-zinc-100 flex flex-col">
       {/* Top Bar Contract */}
       <header className="sticky top-0 z-40 border-b border-white/8 bg-[#0E1016]/95 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto px-5 h-16 flex items-center justify-between gap-8">
-          <div className="flex items-center gap-3 shrink-0">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-5 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src={HOST_AVATAR_URL}
               alt="podcastHorizon"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15"
+              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15 shrink-0"
             />
-            <span className="font-display font-bold text-lg tracking-tight text-white whitespace-nowrap shrink-0">
+            <span className="font-display font-bold text-base sm:text-lg tracking-tight text-white whitespace-nowrap shrink-0">
               podcastHorizon
             </span>
+            {studioMode === 'panel' && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 text-[10px] font-bold uppercase tracking-wider text-amber-200 whitespace-nowrap shrink-0">
+                Device 3 · Panel
+              </span>
+            )}
           </div>
 
-          <nav className="hidden md:flex items-center gap-5 text-xs text-zinc-400 whitespace-nowrap shrink-0">
+          <nav className="hidden md:flex items-center gap-4 text-xs text-zinc-400 whitespace-nowrap shrink-0">
             <span className="inline-flex items-center gap-1.5 text-zinc-200 font-medium">
               <span
                 className={`w-2 h-2 rounded-full ${
-                  isConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                  remoteStageOnline
+                    ? 'bg-emerald-500 animate-pulse'
+                    : isConnected || cloudConnected
+                      ? 'bg-amber-400'
+                      : 'bg-zinc-500'
                 }`}
               />
-              {isConnected ? 'Tab Sync Live' : 'Tab Sync Ready'}
+              {remoteStageOnline
+                ? 'Host Live Connected'
+                : cloudConnected || isConnected
+                  ? 'Cloud Sync Ready'
+                  : 'Connecting Sync…'}
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-zinc-300">
-              {state.aspectMode} · HUD {state.hudScale}
+              Room {state.guestStar.roomId}
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-zinc-300">
-              {formatDuration(state.startedAt, nowMs)}
+              {state.aspectMode} · {formatDuration(state.startedAt, nowMs)}
             </span>
+            {studioMode === 'dashboard' && (
+              <button
+                type="button"
+                onClick={onSwitchToPanelMode}
+                className="text-amber-300 hover:text-amber-200 underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Remote Panel View
+              </button>
+            )}
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onOpenInlineStage}
-              className="text-zinc-300 hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Use this device/tab as Device 1 Host Live camera"
             >
-              Preview Stage Here
+              <Radio className="w-3.5 h-3.5 text-[#FF3B5C]" />
+              <span>Use as Host Cam</span>
             </button>
-          </nav>
-
-          <div className="flex items-center gap-2.5 shrink-0">
             <a
               href={stagePath}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open Live Output (New Tab)</span>
+              <span className="hidden sm:inline">Open Host Live (New Tab)</span>
+              <span className="sm:hidden">Host Live</span>
             </a>
           </div>
         </div>
       </header>
+
+      {studioMode === 'dashboard' && remotePanelOnline && (
+        <div className="bg-amber-500/12 border-b border-amber-400/25 px-4 py-2 text-center text-xs text-amber-200">
+          Device 3 Remote Panel sedang aktif mengontrol room{' '}
+          <strong className="font-mono">{state.guestStar.roomId}</strong> — auto-chat &amp; auto-gift di tab ini dijeda agar tidak ganda.
+        </div>
+      )}
 
       {/* Mobile Section Switcher */}
       <div className="lg:hidden px-4 pt-3">
@@ -480,12 +548,185 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
       {/* Main 3-Column Producer Workspace */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* COLUMN 1: Stage Controls, Love Spam & Gift + Face-Tracked AR Filter Launcher */}
+        {/* COLUMN 1: 3-Device Studio Links, Stage Controls, Love Spam & Gifts */}
         <section
           className={`lg:col-span-4 space-y-5 ${
             mobileSection === 'stage' ? 'block' : 'hidden lg:block'
           }`}
         >
+          {/* 3-Device Studio Setup Hub (1 Host · 1 Guest · 1 Remote Panel) */}
+          <div className="rounded-2xl bg-[#13151E] border border-white/10 p-5 space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display font-semibold text-base text-white inline-flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-amber-400" />
+                  <span>3-Device Studio Setup</span>
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  1 Host Live · 1 Guest Star · 1 Remote Control Panel
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onRegenerateGuestRoom}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B0C10] border border-white/10 text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                title="Generate new shared room code for all 3 devices"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Room: {state.guestStar.roomId}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {/* Device 1: Host Live Camera Screen */}
+              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        remoteStageOnline ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="text-xs font-semibold text-white truncate">
+                      Device 1 · Host Live Camera
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-medium text-zinc-400 shrink-0">
+                    {remoteStageOnline ? 'Online' : 'Standby'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onOpenInlineStage}
+                    className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-[11px] font-semibold transition-colors cursor-pointer truncate"
+                  >
+                    Jadikan Device Ini Host Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyStageUrl}
+                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                  >
+                    {linkCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Host Link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Device 2: Guest Star Link */}
+              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        state.guestStar.guestJoined
+                          ? 'bg-emerald-400 animate-pulse'
+                          : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span className="text-xs font-semibold text-white truncate">
+                      Device 2 · Guest Star Camera
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-medium text-zinc-400 shrink-0">
+                    {state.guestStar.guestJoined ? 'Joined' : 'Waiting'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyGuestUrl}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    {guestLinkCopied ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Guest Link Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Guest Link</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={guestInvitePath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Open</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Device 3: Dedicated Remote Control Panel */}
+              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-amber-400/25 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        studioMode === 'panel' || remotePanelOnline
+                          ? 'bg-emerald-400 animate-pulse'
+                          : 'bg-amber-400'
+                      }`}
+                    />
+                    <span className="text-xs font-semibold text-amber-200 truncate">
+                      Device 3 · Panel Kontrol Khusus
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-medium text-amber-300/90 shrink-0">
+                    {studioMode === 'panel'
+                      ? 'Aktif di Sini'
+                      : remotePanelOnline
+                        ? 'Online'
+                        : 'Remote'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyPanelUrl}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    {panelLinkCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span>Panel Link Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Panel Link (Device 3)</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={panelPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Open</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Output Tab, Framing & HUD Scale */}
           <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-4">
             <div className="flex items-center justify-between gap-3">
@@ -802,58 +1043,9 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               />
             </div>
 
-            <div className="p-3 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span>Guest Star Invite Link (Device 1)</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={onRegenerateGuestRoom}
-                  className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
-                  title="Generate new room code"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>New Room</span>
-                </button>
-              </div>
-
-              <div className="text-[11px] font-mono text-zinc-300 bg-black/40 border border-white/8 rounded-lg px-2.5 py-2 truncate">
-                {guestInviteUrl}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyGuestUrl}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  {guestLinkCopied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Link Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Guest Link</span>
-                    </>
-                  )}
-                </button>
-
-                <a
-                  href={guestInvitePath}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
-                  title="Test Guest Star link in new tab"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open</span>
-                </a>
-              </div>
-            </div>
+            <p className="text-[11px] text-zinc-400 bg-[#0B0C10] border border-white/8 rounded-xl px-3 py-2">
+              Gunakan kartu <strong className="text-zinc-200">3-Device Studio Setup</strong> di atas untuk menyalin link <strong className="text-amber-300">Guest Star (Device 2)</strong> atau <strong className="text-amber-300">Panel Kontrol (Device 3)</strong> dengan kode room yang sama (<span className="font-mono text-zinc-200">{state.guestStar.roomId}</span>).
+            </p>
 
             {(state.guestStar.enabled || state.guestStar.guestJoined) && (
               <div className="flex items-center gap-2 pt-0.5">
@@ -1480,7 +1672,9 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   Chill Podcast Audio
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Lo-fi beats, acoustic Rhodes & calming rain beds
+                  {studioMode === 'panel'
+                    ? 'Memutar musik santai langsung di Device 1 (Host Live)'
+                    : 'Lo-fi beats, acoustic Rhodes & calming rain beds'}
                 </p>
               </div>
               <button

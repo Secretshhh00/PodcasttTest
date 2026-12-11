@@ -9,7 +9,7 @@ import { GuestStarView } from './components/GuestStarView.tsx';
 import { LiveStageView } from './components/LiveStageView.tsx';
 import { useLiveSync } from './hooks/useLiveSync.ts';
 
-type AppMode = 'dashboard' | 'stage' | 'guest';
+type AppMode = 'dashboard' | 'panel' | 'stage' | 'guest';
 
 function resolveInitialMode(): AppMode {
   if (typeof window === 'undefined') return 'dashboard';
@@ -17,6 +17,7 @@ function resolveInitialMode(): AppMode {
   const m = params.get('mode');
   if (m === 'stage') return 'stage';
   if (m === 'guest') return 'guest';
+  if (m === 'panel') return 'panel';
   return 'dashboard';
 }
 
@@ -50,14 +51,17 @@ function OperatorStudioApp({
   mode,
   setMode,
 }: {
-  mode: 'dashboard' | 'stage';
+  mode: 'dashboard' | 'panel' | 'stage';
   setMode: (m: AppMode) => void;
 }) {
-  // Play soothing ambient audio cleanly from the operator dashboard tab (prevents double-audio across tabs)
+  // Play chill ambient audio on Device 1 Host Stage (or local dashboard if open on same device; BroadcastChannel prevents duplicate audio)
   const {
     state,
     recentBursts,
     isConnected,
+    cloudConnected,
+    remoteStageOnline,
+    remotePanelOnline,
     setAspectMode,
     setHudScale,
     patchState,
@@ -73,13 +77,16 @@ function OperatorStudioApp({
     setActiveQa,
     addQaItem,
     removeQaItem,
-  } = useLiveSync({ defaultAudioLeader: mode === 'dashboard' });
+  } = useLiveSync({
+    role: mode,
+    defaultAudioLeader: mode === 'dashboard' || mode === 'stage',
+  });
 
-  const switchMode = (nextMode: 'dashboard' | 'stage') => {
+  const switchMode = (nextMode: 'dashboard' | 'panel' | 'stage') => {
     setMode(nextMode);
     const url = new URL(window.location.href);
-    if (nextMode === 'stage') {
-      url.searchParams.set('mode', 'stage');
+    if (nextMode === 'stage' || nextMode === 'panel') {
+      url.searchParams.set('mode', nextMode);
       url.searchParams.set('room', state.guestStar.roomId);
     } else {
       url.searchParams.delete('mode');
@@ -105,7 +112,7 @@ function OperatorStudioApp({
             },
           })
         }
-        onSwitchToDashboard={() => switchMode('dashboard')}
+        onSwitchToDashboard={() => switchMode('panel')}
       />
     );
   }
@@ -113,7 +120,11 @@ function OperatorStudioApp({
   return (
     <ControlDashboard
       state={state}
+      studioMode={mode}
       isConnected={isConnected}
+      cloudConnected={cloudConnected}
+      remoteStageOnline={remoteStageOnline}
+      remotePanelOnline={remotePanelOnline}
       onSetAspectMode={setAspectMode}
       onSetHudScale={setHudScale}
       onPatchState={patchState}
@@ -130,6 +141,7 @@ function OperatorStudioApp({
       onAddQa={addQaItem}
       onRemoveQa={removeQaItem}
       onOpenInlineStage={() => switchMode('stage')}
+      onSwitchToPanelMode={() => switchMode('panel')}
     />
   );
 }

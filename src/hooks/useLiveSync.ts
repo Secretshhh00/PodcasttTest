@@ -20,6 +20,9 @@ import type {
   SyncServerMessage,
 } from '../types/live.ts';
 import { ambientAudioEngine } from '../utils/ambientAudio.ts';
+import { CloudRelayClient } from '../utils/cloudRelay.ts';
+
+export type SyncRole = 'dashboard' | 'panel' | 'stage';
 
 const CHANNEL_NAME = 'podcasthorizon-sync-v1';
 const AUDIO_LEADER_CHANNEL = 'podcasthorizon-audio-leader';
@@ -27,8 +30,36 @@ const STORAGE_KEY = 'podcasthorizon-state-v1';
 const COMBO_WINDOW_MS = 4500;
 const FILTER_DURATION_MS = 14000;
 
+type CloudSyncEnvelope =
+  | {
+      kind: 'sync:hello';
+      senderId: string;
+      role: SyncRole;
+      initial?: boolean;
+    }
+  | {
+      kind: 'sync:snapshot';
+      senderId: string;
+      role: SyncRole;
+      targetId: string;
+      state: LiveState;
+    }
+  | {
+      kind: 'sync:action';
+      senderId: string;
+      action: SyncClientAction;
+    };
+
 function makeEventId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function sanitizeRoomId(roomId: string): string {
+  return roomId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'hz-live';
+}
+
+function getSyncTopic(roomId: string): string {
+  return `podcasthorizon/v1/room/${sanitizeRoomId(roomId)}/sync`;
 }
 
 const DEFAULT_STATE: LiveState = {
@@ -121,7 +152,10 @@ function loadInitialState(): LiveState {
           ...parsed.guestStar,
           // Never assume stale live WebRTC connection from previous browser session
           guestJoined: false,
-          roomId: urlRoomId || parsed.guestStar.roomId || DEFAULT_STATE.guestStar.roomId,
+          roomId:
+            urlRoomId ||
+            parsed.guestStar.roomId ||
+            DEFAULT_STATE.guestStar.roomId,
         }
       : {
           ...DEFAULT_STATE.guestStar,
@@ -134,7 +168,12 @@ function loadInitialState(): LiveState {
         ? parsed.activeGifts.filter((g) => g.expiresAt > now)
         : DEFAULT_STATE.activeGifts,
       faceFilter: filterExpired
-        ? { ...rawFilter, activeFilter: null, activatedBy: null, expiresAt: null }
+        ? {
+            ...rawFilter,
+            activeFilter: null,
+            activatedBy: null,
+            expiresAt: null,
+          }
         : rawFilter,
       nowPlaying: parsed.nowPlaying
         ? { ...DEFAULT_STATE.nowPlaying, ...parsed.nowPlaying }
@@ -327,13 +366,25 @@ function reduceLocalState(prev: LiveState, action: SyncClientAction): LiveState 
   }
 }
 
-export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
+export function useLiveSync(options?: {
+  role?: SyncRole;
+  defaultAudioLeader?: boolean;
+}) {
+  const role: SyncRole = options?.role ?? 'dashboard';
   const [state, setState] = useState<LiveState>(loadInitialState);
   const [recentBursts, setRecentBursts] = useState<ReactionBurst[]>([]);
-  const [isConnected, setIsConnected] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [remoteStageOnline, setRemoteStageOnline] = useState(false);
+  const [remotePanelOnline, setRemotePanelOnline] = useState(false);
   const [isAudioLeader, setIsAudioLeader] = useState(
     options?.defaultAudioLeader ?? false,
   );
+
+  // Sync audio leadership default when switching modes inside the same tab
+  useEffect(() => {
+    setIsAudioLeader(options?.defaultAudioLeader ?? false);
+  }, [options?.defaultAudioLeader]);
 
   // Persist snapshot for newly opened tabs on static hosting (e.g. GitHub Pages)
   useEffect(() => {
@@ -345,15 +396,35 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
     }
   }, [state]);
 
+  // Keep ?room= query param aligned when on panel or stage mode
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const currentMode = url.searchParams.get('mode');
+    if (currentMode === 'stage' || currentMode === 'panel') {
+      if (url.searchParams.get('room') !== state.guestStar.roomId) {
+        url.searchParams.set('room', state.guestStar.roomId);
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, [state.guestStar.roomId]);
+
   const tabIdRef = useRef<string>(makeEventId());
   const wsRef = useRef<WebSocket | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const audioBcRef = useRef<BroadcastChannel | null>(null);
+  const cloudSyncRef = useRef<CloudRelayClient | null>(null);
   const seenEventsRef = useRef<Set<string>>(new Set());
   const stateRef = useRef<LiveState>(state);
   stateRef.current = state;
+  const roleRef = useRef<SyncRole>(role);
+  roleRef.current = role;
   const audioLeaderRef = useRef(isAudioLeader);
   audioLeaderRef.current = isAudioLeader;
+  const remoteStageSeenAtRef = useRef(0);
+  const remotePanelSeenAtRef = useRef(0);
+  const adoptedStageSnapshotRef = useRef(false);
+  const adoptedPanelSnapshotRef = useRef(false);
 
   const claimAudioLeader = useCallback(() => {
     setIsAudioLeader(true);
@@ -399,7 +470,7 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
     [markSeen],
   );
 
-  // Audio leader broadcast listener (prevents duplicate audio across tabs)
+  // Audio leader broadcast listener (prevents duplicate audio across tabs on same device)
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(AUDIO_LEADER_CHANNEL);
@@ -440,6 +511,7 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
     };
   }, []);
 
+  // Same-device BroadcastChannel + Node /ws Sync
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -459,6 +531,8 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
 
     const connectWs = () => {
       if (disposed) return;
+      if (window.location.hostname.endsWith('.github.io')) return;
+
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/ws`;
       let ws: WebSocket;
@@ -472,7 +546,7 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
       ws.onopen = () => {
         hasConnectedWs = true;
         initialFailures = 0;
-        setIsConnected(true);
+        setWsConnected(true);
       };
 
       ws.onmessage = (event) => {
@@ -489,12 +563,11 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
       };
 
       ws.onclose = () => {
-        setIsConnected(false);
+        setWsConnected(false);
         wsRef.current = null;
         if (disposed) return;
         if (!hasConnectedWs) {
           initialFailures += 1;
-          // On static hosting (GitHub Pages), stop retrying /ws after 2 probes and use BroadcastChannel
           if (initialFailures >= 2) return;
         }
         reconnectTimer = window.setTimeout(connectWs, 1500);
@@ -514,6 +587,155 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
       if (channel) channel.close();
     };
   }, [handleIncomingAction]);
+
+  // Cross-device Cloud WSS Sync (allows Device 3 Remote Panel <-> Device 1 Host Live across any network / GitHub Pages)
+  useEffect(() => {
+    const roomId = state.guestStar.roomId;
+    const syncTopic = getSyncTopic(roomId);
+    adoptedStageSnapshotRef.current = false;
+    adoptedPanelSnapshotRef.current = false;
+    const greetedPeers = new Set<string>();
+    let followUpTimer: number | null = null;
+
+    const client = new CloudRelayClient({
+      subscribeTopic: syncTopic,
+      onStatusChange: (open) => {
+        setCloudConnected(open);
+        if (open) {
+          client.publish(syncTopic, {
+            kind: 'sync:hello',
+            senderId: tabIdRef.current,
+            role: roleRef.current,
+            initial: true,
+          } satisfies CloudSyncEnvelope);
+          followUpTimer = window.setTimeout(() => {
+            if (client.isOpen()) {
+              client.publish(syncTopic, {
+                kind: 'sync:hello',
+                senderId: tabIdRef.current,
+                role: roleRef.current,
+              } satisfies CloudSyncEnvelope);
+            }
+          }, 1500);
+        }
+      },
+      onMessage: (raw) => {
+        const msg = raw as CloudSyncEnvelope;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.senderId === tabIdRef.current) return;
+
+        if (msg.kind === 'sync:hello') {
+          if (msg.role === 'stage') {
+            remoteStageSeenAtRef.current = Date.now();
+            setRemoteStageOnline(true);
+          } else if (msg.role === 'panel') {
+            remotePanelSeenAtRef.current = Date.now();
+            setRemotePanelOnline(true);
+          }
+
+          const isNewPeer = !greetedPeers.has(msg.senderId);
+          greetedPeers.add(msg.senderId);
+
+          if (isNewPeer || msg.initial) {
+            const panelIsActive =
+              Date.now() - remotePanelSeenAtRef.current < 18000;
+            if (
+              roleRef.current === 'stage' &&
+              (msg.role === 'panel' || msg.role === 'dashboard')
+            ) {
+              client.publish(syncTopic, {
+                kind: 'sync:snapshot',
+                senderId: tabIdRef.current,
+                role: roleRef.current,
+                targetId: msg.senderId,
+                state: stateRef.current,
+              } satisfies CloudSyncEnvelope);
+            } else if (
+              msg.role === 'stage' &&
+              msg.initial &&
+              (roleRef.current === 'panel' ||
+                (roleRef.current === 'dashboard' && !panelIsActive))
+            ) {
+              client.publish(syncTopic, {
+                kind: 'sync:snapshot',
+                senderId: tabIdRef.current,
+                role: roleRef.current,
+                targetId: msg.senderId,
+                state: stateRef.current,
+              } satisfies CloudSyncEnvelope);
+            }
+          }
+          return;
+        }
+
+        if (msg.kind === 'sync:snapshot') {
+          if (msg.role === 'stage') {
+            remoteStageSeenAtRef.current = Date.now();
+            setRemoteStageOnline(true);
+          } else if (msg.role === 'panel') {
+            remotePanelSeenAtRef.current = Date.now();
+            setRemotePanelOnline(true);
+          }
+
+          if (msg.targetId !== tabIdRef.current) return;
+
+          if (roleRef.current === 'panel' || roleRef.current === 'dashboard') {
+            if (msg.role === 'stage' && !adoptedStageSnapshotRef.current) {
+              adoptedStageSnapshotRef.current = true;
+              setState(msg.state);
+            }
+          } else if (roleRef.current === 'stage') {
+            if (msg.role === 'dashboard' && adoptedPanelSnapshotRef.current) {
+              return;
+            }
+            if (msg.role === 'panel') {
+              adoptedPanelSnapshotRef.current = true;
+            }
+            setState((prev) => ({
+              ...msg.state,
+              guestStar: prev.guestStar.guestJoined
+                ? {
+                    ...msg.state.guestStar,
+                    guestJoined: true,
+                    guestCamOff: prev.guestStar.guestCamOff,
+                    guestMirrored: prev.guestStar.guestMirrored,
+                    guestName: prev.guestStar.guestName,
+                  }
+                : msg.state.guestStar,
+            }));
+          }
+          return;
+        }
+
+        if (msg.kind === 'sync:action' && msg.action) {
+          handleIncomingAction(msg.action);
+        }
+      },
+    });
+
+    cloudSyncRef.current = client;
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (client.isOpen()) {
+        client.publish(syncTopic, {
+          kind: 'sync:hello',
+          senderId: tabIdRef.current,
+          role: roleRef.current,
+        } satisfies CloudSyncEnvelope);
+      }
+      const now = Date.now();
+      setRemoteStageOnline(now - remoteStageSeenAtRef.current < 18000);
+      setRemotePanelOnline(now - remotePanelSeenAtRef.current < 18000);
+    }, 6500);
+
+    return () => {
+      if (followUpTimer !== null) window.clearTimeout(followUpTimer);
+      window.clearInterval(heartbeatTimer);
+      client.close();
+      cloudSyncRef.current = null;
+      setCloudConnected(false);
+    };
+  }, [handleIncomingAction, state.guestStar.roomId]);
 
   // Prune expired gift banners & timed wearable filters smoothly
   useEffect(() => {
@@ -563,6 +785,7 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
         ambientAudioEngine.playGiftChime(stateRef.current.ambientAudio.volume);
       }
 
+      const currentRoom = stateRef.current.guestStar.roomId;
       setState((prev) => reduceLocalState(prev, action));
 
       try {
@@ -573,6 +796,14 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify(action));
+      }
+
+      if (cloudSyncRef.current?.isOpen()) {
+        cloudSyncRef.current.publish(getSyncTopic(currentRoom), {
+          kind: 'sync:action',
+          senderId: tabIdRef.current,
+          action,
+        } satisfies CloudSyncEnvelope);
       }
     },
     [markSeen],
@@ -602,7 +833,8 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
 
   const patchState = useCallback(
     (patch: Partial<LiveState>) => {
-      if (patch.ambientAudio) {
+      // On local dashboard, reclaim audio leadership on same browser; on remote Device 3 panel, let Device 1 Host play audio
+      if (patch.ambientAudio && roleRef.current === 'dashboard') {
         claimAudioLeader();
       }
       dispatch({
@@ -764,7 +996,10 @@ export function useLiveSync(options?: { defaultAudioLeader?: boolean }) {
   return {
     state,
     recentBursts,
-    isConnected,
+    isConnected: wsConnected || cloudConnected,
+    cloudConnected,
+    remoteStageOnline,
+    remotePanelOnline,
     setAspectMode,
     setHudScale,
     patchState,
