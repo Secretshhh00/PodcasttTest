@@ -8,6 +8,7 @@ import { ControlDashboard } from './components/ControlDashboard.tsx';
 import { GuestStarView } from './components/GuestStarView.tsx';
 import { LiveStageView } from './components/LiveStageView.tsx';
 import { useLiveSync } from './hooks/useLiveSync.ts';
+import { enterFullscreen, exitFullscreen } from './utils/fullscreen.ts';
 
 type AppMode = 'dashboard' | 'panel' | 'stage' | 'guest';
 
@@ -33,8 +34,12 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setMode(resolveInitialMode());
+      const next = resolveInitialMode();
+      setMode(next);
       setUrlRoomId(resolveRoomParam());
+      if (next !== 'stage') {
+        void exitFullscreen();
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -84,6 +89,11 @@ function OperatorStudioApp({
   });
 
   const switchMode = (nextMode: 'dashboard' | 'panel' | 'stage') => {
+    if (nextMode === 'stage') {
+      void enterFullscreen(document.documentElement);
+    } else {
+      void exitFullscreen();
+    }
     setMode(nextMode);
     const url = new URL(window.location.href);
     if (nextMode === 'stage' || nextMode === 'panel') {

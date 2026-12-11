@@ -38,6 +38,7 @@ import type {
 import { useCameraStream } from '../hooks/useCameraStream.ts';
 import { useFaceTracker } from '../hooks/useFaceTracker.ts';
 import { useStageGuestPeer } from '../hooks/useGuestStarPeer.ts';
+import { enterFullscreen, isFullscreenActive } from '../utils/fullscreen.ts';
 import { youtubeAudioEngine } from '../utils/youtubeAudio.ts';
 import { FaceFilterOverlay } from './FaceFilterOverlay.tsx';
 import { GiftVisual } from './GiftVisual.tsx';
@@ -252,10 +253,58 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const [sceneVideoMuted, setSceneVideoMuted] = useState(false);
   const [sceneUnlockSignal, setSceneUnlockSignal] = useState(0);
   const autoSwitchedForGuestRef = useRef(false);
+  const wasFullscreenRef = useRef(isFullscreenActive());
+  const userExitedFullscreenRef = useRef(false);
 
   useEffect(() => {
     return youtubeAudioEngine.subscribeBlocked(setYtAudioBlocked);
   }, []);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      const active = isFullscreenActive();
+      if (wasFullscreenRef.current && !active) {
+        userExitedFullscreenRef.current = true;
+      }
+      wasFullscreenRef.current = active;
+    };
+
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+
+    const tryAutoFullscreen = () => {
+      if (userExitedFullscreenRef.current || isFullscreenActive()) return;
+      void enterFullscreen(document.documentElement);
+    };
+
+    // Attempt immediately on mount (works when launched from user gesture or permitted contexts)
+    tryAutoFullscreen();
+
+    // If opened in a fresh tab where browser blocks initial fullscreen, enter on first interaction
+    window.addEventListener('pointerdown', tryAutoFullscreen, { capture: true });
+    window.addEventListener('keydown', tryAutoFullscreen, { capture: true });
+
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreenState);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
+      window.removeEventListener('pointerdown', tryAutoFullscreen, {
+        capture: true,
+      });
+      window.removeEventListener('keydown', tryAutoFullscreen, {
+        capture: true,
+      });
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      camera.status === 'active' &&
+      !userExitedFullscreenRef.current &&
+      !isFullscreenActive()
+    ) {
+      void enterFullscreen(document.documentElement);
+    }
+  }, [camera.status]);
 
   const stageGuestPeer = useStageGuestPeer({
     roomId: state.guestStar.roomId,
