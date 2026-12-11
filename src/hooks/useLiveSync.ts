@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAT_PHASES,
+  DEFAULT_YOUTUBE_BGM_URL,
   GIFT_CATALOG,
   INITIAL_QA_QUEUE,
 } from '../data/podcastData.ts';
@@ -21,12 +22,13 @@ import type {
 } from '../types/live.ts';
 import { ambientAudioEngine } from '../utils/ambientAudio.ts';
 import { CloudRelayClient } from '../utils/cloudRelay.ts';
+import { youtubeAudioEngine } from '../utils/youtubeAudio.ts';
 
 export type SyncRole = 'dashboard' | 'panel' | 'stage';
 
 const CHANNEL_NAME = 'podcasthorizon-sync-v1';
 const AUDIO_LEADER_CHANNEL = 'podcasthorizon-audio-leader';
-const STORAGE_KEY = 'podcasthorizon-state-v1';
+const STORAGE_KEY = 'podcasthorizon-state-v2';
 const COMBO_WINDOW_MS = 4500;
 const FILTER_DURATION_MS = 14000;
 
@@ -67,8 +69,9 @@ const DEFAULT_STATE: LiveState = {
   streamTitle: 'Manners & Magic Words · Cozy Talk',
   aspectMode: '9:16',
   hudScale: 'large',
-  isLive: true,
-  startedAt: Date.now(),
+  showScene: 'starting_soon',
+  isLive: false,
+  startedAt: null,
   viewerCount: 342,
   viewerDriftEnabled: true,
   likeCount: 12480,
@@ -96,13 +99,14 @@ const DEFAULT_STATE: LiveState = {
   },
   nowPlaying: {
     visible: false,
-    track: 'Rain on Warm Vinyl',
-    artist: 'Sunset Tapes · Lo-Fi Mix',
+    track: 'Cozy Podcast BGM',
+    artist: 'podcastHorizon · Live Mix',
   },
   ambientAudio: {
     enabled: false,
-    preset: 'lofi_chill_podcast',
-    volume: 0.38,
+    preset: 'youtube_track',
+    youtubeUrl: DEFAULT_YOUTUBE_BGM_URL,
+    volume: 0.45,
     sfxEnabled: true,
   },
   guestStar: {
@@ -161,6 +165,13 @@ function loadInitialState(): LiveState {
           ...DEFAULT_STATE.guestStar,
           roomId: urlRoomId || DEFAULT_STATE.guestStar.roomId,
         };
+    const resolvedShowScene = parsed.showScene ?? DEFAULT_STATE.showScene;
+    const mergedAmbientAudio = parsed.ambientAudio
+      ? { ...DEFAULT_STATE.ambientAudio, ...parsed.ambientAudio }
+      : DEFAULT_STATE.ambientAudio;
+    if (resolvedShowScene !== 'live') {
+      mergedAmbientAudio.enabled = false;
+    }
     return {
       ...DEFAULT_STATE,
       ...parsed,
@@ -178,9 +189,7 @@ function loadInitialState(): LiveState {
       nowPlaying: parsed.nowPlaying
         ? { ...DEFAULT_STATE.nowPlaying, ...parsed.nowPlaying }
         : DEFAULT_STATE.nowPlaying,
-      ambientAudio: parsed.ambientAudio
-        ? { ...DEFAULT_STATE.ambientAudio, ...parsed.ambientAudio }
-        : DEFAULT_STATE.ambientAudio,
+      ambientAudio: mergedAmbientAudio,
       guestStar: mergedGuestStar,
     };
   } catch {
@@ -207,7 +216,16 @@ function reduceLocalState(prev: LiveState, action: SyncClientAction): LiveState 
     : prev.faceFilter;
 
   switch (action.type) {
-    case 'state:patch':
+    case 'state:patch': {
+      const nextShowScene = action.patch.showScene ?? prev.showScene;
+      const nextAmbientBase = action.patch.ambientAudio
+        ? { ...prev.ambientAudio, ...action.patch.ambientAudio }
+        : prev.ambientAudio;
+      const nextAmbientAudio =
+        nextShowScene !== 'live'
+          ? { ...nextAmbientBase, enabled: false }
+          : nextAmbientBase;
+
       return {
         ...prev,
         ...action.patch,
@@ -218,21 +236,60 @@ function reduceLocalState(prev: LiveState, action: SyncClientAction): LiveState 
         nowPlaying: action.patch.nowPlaying
           ? { ...prev.nowPlaying, ...action.patch.nowPlaying }
           : prev.nowPlaying,
-        ambientAudio: action.patch.ambientAudio
-          ? { ...prev.ambientAudio, ...action.patch.ambientAudio }
-          : prev.ambientAudio,
+        ambientAudio: nextAmbientAudio,
         guestStar: action.patch.guestStar
           ? { ...prev.guestStar, ...action.patch.guestStar }
           : prev.guestStar,
       };
-    case 'stream:toggle_live':
+    }
+    case 'show:reset_starting_soon':
+      return {
+        ...prev,
+        showScene: 'starting_soon',
+        isLive: false,
+        startedAt: null,
+        activeQaId: null,
+        activeGifts: [],
+        chatMessages: CHAT_PHASES[0].lines.slice(0, 5).map((line, idx) => ({
+          id: `seed-${line.id}`,
+          username: line.username,
+          text: line.text,
+          replyTo: line.replyTo,
+          badge: line.badge,
+          avatarColor: line.avatarColor,
+          timestamp: now - (5 - idx) * 3500,
+        })),
+        faceFilter: {
+          ...prev.faceFilter,
+          activeFilter: null,
+          activatedBy: null,
+          expiresAt: null,
+          pinned: false,
+        },
+        nowPlaying: {
+          ...prev.nowPlaying,
+          visible: false,
+        },
+        ambientAudio: {
+          ...prev.ambientAudio,
+          enabled: false,
+        },
+      };
+    case 'stream:toggle_live': {
+      const enteringLiveFromIntro =
+        action.isLive && prev.showScene === 'starting_soon';
       return {
         ...prev,
         activeGifts: prunedGifts,
         faceFilter: baseFilter,
+        showScene: action.isLive ? 'live' : prev.showScene,
         isLive: action.isLive,
         startedAt: action.isLive ? prev.startedAt ?? now : null,
+        ambientAudio: enteringLiveFromIntro
+          ? { ...prev.ambientAudio, enabled: true }
+          : prev.ambientAudio,
       };
+    }
     case 'stream:reset_timer':
       return {
         ...prev,
@@ -449,6 +506,12 @@ export function useLiveSync(options?: {
     (action: SyncClientAction, authoritativeState?: LiveState) => {
       if (!markSeen(action.eventId)) return;
 
+      if (action.type === 'show:reset_starting_soon') {
+        setRecentBursts([]);
+        ambientAudioEngine.stop();
+        youtubeAudioEngine.stop(true);
+      }
+
       if (action.type === 'reaction:burst') {
         setRecentBursts((prev) => [...prev.slice(-14), action.burst]);
       }
@@ -479,6 +542,7 @@ export function useLiveSync(options?: {
       if (e.data?.leaderTabId && e.data.leaderTabId !== tabIdRef.current) {
         setIsAudioLeader(false);
         ambientAudioEngine.stop();
+        youtubeAudioEngine.stop();
       }
     };
     return () => {
@@ -487,27 +551,46 @@ export function useLiveSync(options?: {
     };
   }, []);
 
-  // Sync chill podcast audio on whichever tab holds audio leadership
+  // Sync chill podcast audio (YouTube BGM link or built-in synth) ONLY while showScene === 'live'
   useEffect(() => {
-    if (!isAudioLeader) {
+    const shouldPlayLiveBgm =
+      isAudioLeader &&
+      state.showScene === 'live' &&
+      state.ambientAudio.enabled;
+
+    if (!shouldPlayLiveBgm) {
       ambientAudioEngine.stop();
+      youtubeAudioEngine.stop(state.showScene === 'starting_soon');
       return;
     }
-    ambientAudioEngine.update(
-      state.ambientAudio.enabled,
-      state.ambientAudio.preset,
-      state.ambientAudio.volume,
-    );
+    if (state.ambientAudio.preset === 'youtube_track') {
+      ambientAudioEngine.stop();
+      youtubeAudioEngine.update(
+        true,
+        state.ambientAudio.youtubeUrl,
+        state.ambientAudio.volume,
+      );
+    } else {
+      youtubeAudioEngine.stop();
+      ambientAudioEngine.update(
+        true,
+        state.ambientAudio.preset,
+        state.ambientAudio.volume,
+      );
+    }
   }, [
     isAudioLeader,
+    state.showScene,
     state.ambientAudio.enabled,
     state.ambientAudio.preset,
+    state.ambientAudio.youtubeUrl,
     state.ambientAudio.volume,
   ]);
 
   useEffect(() => {
     return () => {
       ambientAudioEngine.stop();
+      youtubeAudioEngine.stop();
     };
   }, []);
 
@@ -773,6 +856,12 @@ export function useLiveSync(options?: {
     (action: SyncClientAction) => {
       markSeen(action.eventId);
 
+      if (action.type === 'show:reset_starting_soon') {
+        setRecentBursts([]);
+        ambientAudioEngine.stop();
+        youtubeAudioEngine.stop(true);
+      }
+
       if (action.type === 'reaction:burst') {
         setRecentBursts((prev) => [...prev.slice(-14), action.burst]);
       }
@@ -877,6 +966,13 @@ export function useLiveSync(options?: {
         roomId: nextRoom,
         guestJoined: false,
       },
+    });
+  }, [dispatch]);
+
+  const resetStartingSoon = useCallback(() => {
+    dispatch({
+      type: 'show:reset_starting_soon',
+      eventId: makeEventId(),
     });
   }, [dispatch]);
 
@@ -1006,6 +1102,7 @@ export function useLiveSync(options?: {
     updateFaceFilter,
     updateGuestStar,
     regenerateGuestRoom,
+    resetStartingSoon,
     toggleLive,
     resetTimer,
     pushChat,

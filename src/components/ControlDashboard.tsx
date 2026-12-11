@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Clapperboard,
   Columns2,
   Copy,
   ExternalLink,
   Eye,
   EyeOff,
+  Film,
   Flame,
   Glasses,
   Heart,
@@ -30,6 +32,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Volume1,
   Volume2,
   VolumeX,
   Zap,
@@ -39,6 +42,7 @@ import {
   AVATAR_PALETTE,
   CHAT_PHASES,
   COZY_PLAYLIST_PRESETS,
+  DEFAULT_YOUTUBE_BGM_URL,
   GIFT_CATALOG,
   HOST_AVATAR_URL,
   SUGGESTED_SENDERS,
@@ -72,6 +76,7 @@ interface ControlDashboardProps {
   onUpdateFilter: (patch: Partial<FaceFilterState>) => void;
   onUpdateGuestStar: (patch: Partial<GuestStarState>) => void;
   onRegenerateGuestRoom: () => void;
+  onResetStartingSoon: () => void;
   onToggleLive: (isLive: boolean) => void;
   onResetTimer: () => void;
   onPushChat: (message: Omit<ChatMessage, 'id' | 'timestamp'>) => void;
@@ -112,6 +117,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
   onUpdateFilter,
   onUpdateGuestStar,
   onRegenerateGuestRoom,
+  onResetStartingSoon,
   onToggleLive,
   onResetTimer,
   onPushChat,
@@ -419,36 +425,41 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
   }, [nowMs, state.faceFilter]);
 
   return (
-    <div className="min-h-screen bg-[#0B0C10] text-zinc-100 flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-[#150D09] via-[#110A07] to-[#0D0705] text-[#F6ECE2] flex flex-col">
       {/* Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-white/8 bg-[#0E1016]/95 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-5 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 border-b border-[#D4A373]/14 bg-[#160E0A]/92 backdrop-blur-xl">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src={HOST_AVATAR_URL}
               alt="podcastHorizon"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+              className="w-8 h-8 rounded-full object-cover ring-2 ring-[#D4A373]/60 shrink-0"
             />
-            <span className="font-display font-bold text-base sm:text-lg tracking-tight text-white whitespace-nowrap shrink-0">
+            <span className="font-display font-bold text-base sm:text-lg tracking-tight text-[#FBF4EC] whitespace-nowrap shrink-0">
               podcastHorizon
             </span>
             {studioMode === 'panel' && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 text-[10px] font-bold uppercase tracking-wider text-amber-200 whitespace-nowrap shrink-0">
-                Device 3 · Panel
-              </span>
+              <>
+                <span aria-hidden="true" className="text-[#7D614B]">
+                  ·
+                </span>
+                <span className="text-xs font-semibold text-[#E6B88A] whitespace-nowrap shrink-0">
+                  Device 3 · Panel
+                </span>
+              </>
             )}
           </div>
 
-          <nav className="hidden md:flex items-center gap-4 text-xs text-zinc-400 whitespace-nowrap shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-zinc-200 font-medium">
+          <nav className="hidden md:flex items-center gap-3.5 text-xs text-[#B99E85] whitespace-nowrap shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[#F4E6D8] font-medium">
               <span
                 className={`w-2 h-2 rounded-full ${
                   remoteStageOnline
-                    ? 'bg-emerald-500 animate-pulse'
+                    ? 'bg-[#6BCB77] animate-pulse'
                     : isConnected || cloudConnected
-                      ? 'bg-amber-400'
-                      : 'bg-zinc-500'
+                      ? 'bg-[#D4A373]'
+                      : 'bg-[#7A5E48]'
                 }`}
               />
               {remoteStageOnline
@@ -457,22 +468,31 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   ? 'Cloud Sync Ready'
                   : 'Connecting Sync…'}
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-zinc-300">
+            <span aria-hidden="true" className="text-[#6F5541]">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-[#DEC7B0]">
               Room {state.guestStar.roomId}
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-zinc-300">
+            <span aria-hidden="true" className="text-[#6F5541]">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-[#DEC7B0]">
               {state.aspectMode} · {formatDuration(state.startedAt, nowMs)}
             </span>
             {studioMode === 'dashboard' && (
-              <button
-                type="button"
-                onClick={onSwitchToPanelMode}
-                className="text-amber-300 hover:text-amber-200 underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Remote Panel View
-              </button>
+              <>
+                <span aria-hidden="true" className="text-[#6F5541]">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={onSwitchToPanelMode}
+                  className="text-[#E6B88A] hover:text-[#F5D6B3] underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Remote Panel View
+                </button>
+              </>
             )}
           </nav>
 
@@ -480,17 +500,17 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenInlineStage}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#271912] hover:bg-[#342219] border border-[#D4A373]/20 text-[#FAF2EA] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="Use this device/tab as Device 1 Host Live camera"
             >
-              <Radio className="w-3.5 h-3.5 text-[#FF3B5C]" />
+              <Radio className="w-3.5 h-3.5 text-[#D66853]" />
               <span>Use as Host Cam</span>
             </button>
             <a
               href={stagePath}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#C85A42] to-[#B0713E] hover:brightness-110 text-[#FFF8F2] text-xs font-semibold shadow-[0_6px_18px_rgba(184,74,57,0.32)] transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Open Host Live (New Tab)</span>
@@ -501,7 +521,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
       </header>
 
       {studioMode === 'dashboard' && remotePanelOnline && (
-        <div className="bg-amber-500/12 border-b border-amber-400/25 px-4 py-2 text-center text-xs text-amber-200">
+        <div className="bg-[#D4A373]/12 border-b border-[#D4A373]/25 px-4 py-2 text-center text-xs text-[#F3D2AD]">
           Device 3 Remote Panel sedang aktif mengontrol room{' '}
           <strong className="font-mono">{state.guestStar.roomId}</strong> — auto-chat &amp; auto-gift di tab ini dijeda agar tidak ganda.
         </div>
@@ -509,14 +529,14 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
       {/* Mobile Section Switcher */}
       <div className="lg:hidden px-4 pt-3">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#14161F] border border-white/8">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#1A100C] border border-[#D4A373]/16">
           <button
             type="button"
             onClick={() => setMobileSection('stage')}
-            className={`py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[40px] py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               mobileSection === 'stage'
-                ? 'bg-zinc-800 text-white'
-                : 'text-zinc-400'
+                ? 'bg-[#D4A373] text-[#1A100B]'
+                : 'text-[#C9AE94]'
             }`}
           >
             Stage & Gifts
@@ -524,10 +544,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           <button
             type="button"
             onClick={() => setMobileSection('chat')}
-            className={`py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[40px] py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               mobileSection === 'chat'
-                ? 'bg-zinc-800 text-white'
-                : 'text-zinc-400'
+                ? 'bg-[#D4A373] text-[#1A100B]'
+                : 'text-[#C9AE94]'
             }`}
           >
             Chat Flow
@@ -535,10 +555,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           <button
             type="button"
             onClick={() => setMobileSection('qa')}
-            className={`py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[40px] py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               mobileSection === 'qa'
-                ? 'bg-zinc-800 text-white'
-                : 'text-zinc-400'
+                ? 'bg-[#D4A373] text-[#1A100B]'
+                : 'text-[#C9AE94]'
             }`}
           >
             Q&A & Audio
@@ -548,28 +568,143 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
       {/* Main 3-Column Producer Workspace */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* COLUMN 1: 3-Device Studio Links, Stage Controls, Love Spam & Gifts */}
+        {/* COLUMN 1: Show Flow (Intro/Live/Outro), 3-Device Studio Links, Stage Controls, Love Spam & Gifts */}
         <section
           className={`lg:col-span-4 space-y-5 ${
             mobileSection === 'stage' ? 'block' : 'hidden lg:block'
           }`}
         >
-          {/* 3-Device Studio Setup Hub (1 Host · 1 Guest · 1 Remote Panel) */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/10 p-5 space-y-3.5">
+          {/* Broadcast Show Flow: Starting Soon Loop -> Mulai Live + Musik -> Animasi Penutup (Outro) */}
+          <div className="rounded-2xl bg-gradient-to-br from-[#23150E] via-[#1B100B] to-[#160D09] border border-[#D4A373]/28 p-5 space-y-3.5 shadow-[inset_0_1px_0_rgba(255,235,214,0.08),0_14px_38px_rgba(6,3,1,0.42)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display font-semibold text-base text-white inline-flex items-center gap-2">
-                  <Link2 className="w-4 h-4 text-amber-400" />
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC] inline-flex items-center gap-2">
+                  <Clapperboard className="w-4 h-4 text-[#E6B88A]" />
+                  <span>Show Flow · Intro &amp; Penutup</span>
+                </h2>
+                <p className="text-xs text-[#C9AE94] mt-0.5">
+                  Loop Starting Soon hingga kamu klik Mulai Live (+ musik otomatis)
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 whitespace-nowrap ${
+                  state.showScene === 'live'
+                    ? 'text-[#F3A192]'
+                    : state.showScene === 'outro'
+                      ? 'text-[#E6B88A]'
+                      : 'text-[#F5D6B3]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    state.showScene === 'live'
+                      ? 'bg-[#C85A42] animate-pulse'
+                      : state.showScene === 'outro'
+                        ? 'bg-[#D4A373]'
+                        : 'bg-[#E6B88A] animate-pulse'
+                  }`}
+                />
+                <span>
+                  {state.showScene === 'live'
+                    ? 'On Air'
+                    : state.showScene === 'outro'
+                      ? 'Outro'
+                      : 'Starting Soon'}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                onPatchState({
+                  showScene: 'live',
+                  isLive: true,
+                  startedAt: Date.now(),
+                  ambientAudio: {
+                    ...state.ambientAudio,
+                    enabled: true,
+                    preset: state.ambientAudio.preset || 'youtube_track',
+                    youtubeUrl:
+                      state.ambientAudio.youtubeUrl || DEFAULT_YOUTUBE_BGM_URL,
+                  },
+                })
+              }
+              className={`w-full min-h-[44px] py-3 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer ${
+                state.showScene === 'live'
+                  ? 'bg-[#6BCB77]/15 border border-[#6BCB77]/35 text-[#B4F0BC] hover:bg-[#6BCB77]/22'
+                  : 'bg-gradient-to-r from-[#C85A42] to-[#B0713E] hover:brightness-110 text-[#FFF8F2] shadow-[0_8px_24px_rgba(184,74,57,0.38)]'
+              }`}
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>
+                {state.showScene === 'live'
+                  ? 'Live Sedang Berjalan · Reset Mulai'
+                  : 'Mulai Live & Putar Musik Otomatis'}
+              </span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetStartingSoon();
+                  setActivePhaseId(CHAT_PHASES[0].id);
+                  setPhaseCursors(
+                    Object.fromEntries(CHAT_PHASES.map((p) => [p.id, 0])),
+                  );
+                  setFiredScriptIds(new Set());
+                }}
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  state.showScene === 'starting_soon'
+                    ? 'bg-[#D4A373]/18 border-[#D4A373]/45 text-[#F5D6B3]'
+                    : 'bg-[#120B08] border-[#D4A373]/14 text-[#DEC7B0] hover:bg-[#231610]'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Starting Soon (Reset)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onPatchState({
+                    showScene: 'outro',
+                    isLive: false,
+                    ambientAudio: {
+                      ...state.ambientAudio,
+                      enabled: false,
+                    },
+                  })
+                }
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  state.showScene === 'outro'
+                    ? 'bg-[#D4A373]/18 border-[#D4A373]/45 text-[#F5D6B3]'
+                    : 'bg-[#120B08] border-[#D4A373]/14 text-[#DEC7B0] hover:bg-[#231610]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#E6B88A]" />
+                <span>Penutup (Outro)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3-Device Studio Setup Hub (1 Host · 1 Guest · 1 Remote Panel) */}
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-3.5 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC] inline-flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#E6B88A]" />
                   <span>3-Device Studio Setup</span>
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   1 Host Live · 1 Guest Star · 1 Remote Control Panel
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onRegenerateGuestRoom}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B0C10] border border-white/10 text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-[11px] font-mono tabular-nums text-[#DEC7B0] hover:text-[#FAF2EA] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 title="Generate new shared room code for all 3 devices"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -577,21 +712,21 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               </button>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {/* Device 1: Host Live Camera Screen */}
-              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2">
+              <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/14 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
-                        remoteStageOnline ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
+                        remoteStageOnline ? 'bg-[#6BCB77] animate-pulse' : 'bg-[#6F5541]'
                       }`}
                     />
-                    <span className="text-xs font-semibold text-white truncate">
+                    <span className="text-xs font-semibold text-[#FBF4EC] truncate">
                       Device 1 · Host Live Camera
                     </span>
                   </div>
-                  <span className="text-[10px] font-medium text-zinc-400 shrink-0">
+                  <span className="text-[11px] font-medium text-[#B99E85] shrink-0">
                     {remoteStageOnline ? 'Online' : 'Standby'}
                   </span>
                 </div>
@@ -599,18 +734,18 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   <button
                     type="button"
                     onClick={onOpenInlineStage}
-                    className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-[11px] font-semibold transition-colors cursor-pointer truncate"
+                    className="min-h-[36px] flex-1 py-1.5 px-3 rounded-lg bg-gradient-to-r from-[#C85A42] to-[#B0713E] hover:brightness-110 text-[#FFF8F2] text-[11px] font-semibold transition-all cursor-pointer truncate"
                   >
                     Jadikan Device Ini Host Live
                   </button>
                   <button
                     type="button"
                     onClick={handleCopyStageUrl}
-                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-[#271912] hover:bg-[#342219] border border-[#D4A373]/18 text-[#FAF2EA] text-[11px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     {linkCopied ? (
                       <>
-                        <Check className="w-3 h-3 text-emerald-400" />
+                        <Check className="w-3 h-3 text-[#8CC084]" />
                         <span>Copied</span>
                       </>
                     ) : (
@@ -624,21 +759,21 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               </div>
 
               {/* Device 2: Guest Star Link */}
-              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2">
+              <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/14 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
                         state.guestStar.guestJoined
-                          ? 'bg-emerald-400 animate-pulse'
-                          : 'bg-zinc-600'
+                          ? 'bg-[#6BCB77] animate-pulse'
+                          : 'bg-[#6F5541]'
                       }`}
                     />
-                    <span className="text-xs font-semibold text-white truncate">
+                    <span className="text-xs font-semibold text-[#FBF4EC] truncate">
                       Device 2 · Guest Star Camera
                     </span>
                   </div>
-                  <span className="text-[10px] font-medium text-zinc-400 shrink-0">
+                  <span className="text-[11px] font-medium text-[#B99E85] shrink-0">
                     {state.guestStar.guestJoined ? 'Joined' : 'Waiting'}
                   </span>
                 </div>
@@ -646,7 +781,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyGuestUrl}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                    className="min-h-[36px] flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#D4A373] hover:bg-[#E0B589] text-[#1A100B] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {guestLinkCopied ? (
                       <>
@@ -664,7 +799,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     href={guestInvitePath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-[#271912] hover:bg-[#342219] border border-[#D4A373]/18 text-[#FAF2EA] text-[11px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <ExternalLink className="w-3 h-3" />
                     <span>Open</span>
@@ -673,21 +808,21 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               </div>
 
               {/* Device 3: Dedicated Remote Control Panel */}
-              <div className="p-2.5 rounded-xl bg-[#0B0C10] border border-amber-400/25 space-y-2">
+              <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/28 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
                         studioMode === 'panel' || remotePanelOnline
-                          ? 'bg-emerald-400 animate-pulse'
-                          : 'bg-amber-400'
+                          ? 'bg-[#6BCB77] animate-pulse'
+                          : 'bg-[#D4A373]'
                       }`}
                     />
-                    <span className="text-xs font-semibold text-amber-200 truncate">
+                    <span className="text-xs font-semibold text-[#F5D6B3] truncate">
                       Device 3 · Panel Kontrol Khusus
                     </span>
                   </div>
-                  <span className="text-[10px] font-medium text-amber-300/90 shrink-0">
+                  <span className="text-[11px] font-medium text-[#E6B88A] shrink-0">
                     {studioMode === 'panel'
                       ? 'Aktif di Sini'
                       : remotePanelOnline
@@ -699,11 +834,11 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyPanelUrl}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                    className="min-h-[36px] flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#D4A373]/16 hover:bg-[#D4A373]/25 border border-[#D4A373]/35 text-[#F5D6B3] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {panelLinkCopied ? (
                       <>
-                        <Check className="w-3 h-3 text-emerald-400" />
+                        <Check className="w-3 h-3 text-[#8CC084]" />
                         <span>Panel Link Copied!</span>
                       </>
                     ) : (
@@ -717,7 +852,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     href={panelPath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+                    className="min-h-[36px] inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-[#271912] hover:bg-[#342219] border border-[#D4A373]/18 text-[#FAF2EA] text-[11px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <ExternalLink className="w-3 h-3" />
                     <span>Open</span>
@@ -728,23 +863,23 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           </div>
 
           {/* Output Tab, Framing & HUD Scale */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-4">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Live Output & Framing
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   Screen aspect, viewer dynamics & HUD size
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onToggleLive(!state.isLive)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   state.isLive
-                    ? 'bg-[#FF3B5C]/15 text-[#FF6B84] border border-[#FF3B5C]/30 hover:bg-[#FF3B5C]/25'
-                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                    ? 'bg-[#C85A42]/20 text-[#F5A897] border border-[#C85A42]/40 hover:bg-[#C85A42]/30'
+                    : 'bg-[#6BCB77]/15 text-[#B4F0BC] border border-[#6BCB77]/35 hover:bg-[#6BCB77]/22'
                 }`}
               >
                 <Radio className="w-3.5 h-3.5" />
@@ -753,17 +888,17 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-medium text-zinc-300 block">
+              <label className="text-xs font-medium text-[#DEC7B0] block">
                 Live Screen Format
               </label>
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0B0C10] border border-white/8">
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#120B08] border border-[#D4A373]/14">
                 <button
                   type="button"
                   onClick={() => onSetAspectMode('9:16')}
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[36px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     state.aspectMode === '9:16'
-                      ? 'bg-zinc-800 text-white shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#D4A373] text-[#1A100B]'
+                      : 'text-[#C9AE94] hover:text-[#FAF2EA]'
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5" />
@@ -772,10 +907,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetAspectMode('16:9')}
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[36px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     state.aspectMode === '16:9'
-                      ? 'bg-zinc-800 text-white shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#D4A373] text-[#1A100B]'
+                      : 'text-[#C9AE94] hover:text-[#FAF2EA]'
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5" />
@@ -785,10 +920,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-medium text-zinc-300 block">
+              <label className="text-xs font-medium text-[#DEC7B0] block">
                 Comments & HUD Size
               </label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0B0C10] border border-white/8">
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#120B08] border border-[#D4A373]/14">
                 {(['normal', 'large', 'xlarge'] as HudScale[]).map((sc) => (
                   <button
                     key={sc}
@@ -796,8 +931,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onClick={() => onSetHudScale(sc)}
                     className={`py-1.5 px-2 rounded-lg text-xs font-medium capitalize transition-colors cursor-pointer ${
                       state.hudScale === sc
-                        ? 'bg-zinc-800 text-amber-200'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#2C1D16] text-[#F5D6B3] border border-[#D4A373]/30'
+                        : 'text-[#B99E85] hover:text-[#FAF2EA]'
                     }`}
                   >
                     {sc === 'xlarge' ? 'Extra Large' : sc}
@@ -810,14 +945,14 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="stream-title-input"
-                  className="text-xs font-medium text-zinc-300"
+                  className="text-xs font-medium text-[#DEC7B0]"
                 >
                   Stream Topic Title
                 </label>
                 <button
                   type="button"
                   onClick={onResetTimer}
-                  className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#C9AE94] hover:text-[#FAF2EA] transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reset Timer</span>
@@ -828,15 +963,15 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 type="text"
                 value={state.streamTitle}
                 onChange={(e) => onPatchState({ streamTitle: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-[#0B0C10] border border-white/10 text-xs text-white focus:border-amber-400/50 outline-none"
+                className="w-full px-3 py-2 rounded-xl bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] focus:border-[#D4A373]/55 outline-none"
               />
             </div>
 
             <div className="pt-1 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-zinc-400" />
-                <span className="text-xs text-zinc-300">Base Viewers</span>
-                <span className="font-mono tabular-nums text-xs font-semibold text-white">
+                <Users className="w-4 h-4 text-[#C9AE94]" />
+                <span className="text-xs text-[#DEC7B0]">Base Viewers</span>
+                <span className="font-mono tabular-nums text-xs font-semibold text-[#FAF2EA]">
                   {state.viewerCount}
                 </span>
               </div>
@@ -848,7 +983,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       viewerCount: Math.max(20, state.viewerCount - 30),
                     })
                   }
-                  className="px-2 py-1 rounded-lg bg-[#0B0C10] border border-white/10 text-xs font-mono hover:bg-white/10 transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs font-mono hover:bg-[#271912] transition-colors cursor-pointer"
                 >
                   -30
                 </button>
@@ -857,7 +992,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   onClick={() =>
                     onPatchState({ viewerCount: state.viewerCount + 30 })
                   }
-                  className="px-2 py-1 rounded-lg bg-[#0B0C10] border border-white/10 text-xs font-mono hover:bg-white/10 transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs font-mono hover:bg-[#271912] transition-colors cursor-pointer"
                 >
                   +30
                 </button>
@@ -870,8 +1005,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   }
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
                     state.viewerDriftEnabled
-                      ? 'bg-amber-500/15 border-amber-400/30 text-amber-200'
-                      : 'bg-[#0B0C10] border-white/10 text-zinc-400'
+                      ? 'bg-[#D4A373]/16 border-[#D4A373]/35 text-[#F5D6B3]'
+                      : 'bg-[#120B08] border-[#D4A373]/14 text-[#B99E85]'
                   }`}
                 >
                   {state.viewerDriftEnabled ? 'Wave On' : 'Fixed'}
@@ -879,10 +1014,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/8 space-y-2">
+            <div className="pt-3 border-t border-[#D4A373]/12 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
-                  <Music2 className="w-3.5 h-3.5 text-amber-400" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#DEC7B0]">
+                  <Music2 className="w-3.5 h-3.5 text-[#E6B88A]" />
                   On-Screen Song Tag
                 </span>
                 <button
@@ -897,8 +1032,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   }
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                     state.nowPlaying.visible
-                      ? 'bg-amber-500 text-zinc-950'
-                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                      ? 'bg-[#D4A373] text-[#1A100B]'
+                      : 'bg-[#271912] text-[#DEC7B0] hover:bg-[#342219]'
                   }`}
                 >
                   {state.nowPlaying.visible ? 'Visible on Live' : 'Hidden'}
@@ -921,8 +1056,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
                       state.nowPlaying.track === preset.track &&
                       state.nowPlaying.visible
-                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                        : 'bg-[#0B0C10] border-white/8 text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#D4A373]/16 border-[#D4A373]/40 text-[#F5D6B3]'
+                        : 'bg-[#120B08] border-[#D4A373]/14 text-[#B99E85] hover:text-[#FAF2EA]'
                     }`}
                   >
                     {preset.track}
@@ -931,18 +1066,18 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-zinc-400 truncate">
+            <div className="pt-3 border-t border-[#D4A373]/12 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#B99E85] truncate">
                 {stageUrl}
               </span>
               <button
                 type="button"
                 onClick={handleCopyStageUrl}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 hover:bg-white/10 text-[11px] text-zinc-200 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 hover:bg-[#271912] text-[11px] text-[#FAF2EA] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {linkCopied ? (
                   <>
-                    <Check className="w-3 h-3 text-emerald-400" />
+                    <Check className="w-3 h-3 text-[#8CC084]" />
                     <span>Copied</span>
                   </>
                 ) : (
@@ -956,55 +1091,59 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           </div>
 
           {/* Guest Star (2-Device Split Camera) */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-3.5">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-3.5 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display font-semibold text-base text-white inline-flex items-center gap-1.5">
-                  <Columns2 className="w-4 h-4 text-[#FF3B5C]" />
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC] inline-flex items-center gap-1.5">
+                  <Columns2 className="w-4 h-4 text-[#D66853]" />
                   <span>Guest Star (2-Cam Split)</span>
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Send link to Device 1 &amp; keep{' '}
-                  <span className="text-zinc-200 font-medium">Live Output</span>{' '}
+                <p className="text-xs text-[#C9AE94] mt-0.5">
+                  Send link to Device 2 &amp; keep{' '}
+                  <span className="text-[#FAF2EA] font-medium">Live Output</span>{' '}
                   tab open so both faces connect live
                 </p>
               </div>
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
-                  state.guestStar.guestJoined
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                    : state.guestStar.enabled
-                      ? 'bg-amber-500/15 text-amber-200 border border-amber-400/30'
-                      : 'bg-zinc-800 text-zinc-400'
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold shrink-0 whitespace-nowrap ${
+                  state.guestStar.guestJoined && state.guestStar.enabled
+                    ? 'text-[#8CC084]'
+                    : state.guestStar.guestJoined && !state.guestStar.enabled
+                      ? 'text-[#E6B88A]'
+                      : state.guestStar.enabled
+                        ? 'text-[#E6B88A]'
+                        : 'text-[#B99E85]'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
                     state.guestStar.guestJoined
-                      ? 'bg-emerald-400 animate-pulse'
+                      ? 'bg-[#6BCB77] animate-pulse'
                       : state.guestStar.enabled
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-zinc-500'
+                        ? 'bg-[#D4A373] animate-pulse'
+                        : 'bg-[#6F5541]'
                   }`}
                 />
                 <span>
-                  {state.guestStar.guestJoined
-                    ? 'Guest Live'
-                    : state.guestStar.enabled
-                      ? 'Waiting'
-                      : 'Solo'}
+                  {state.guestStar.guestJoined && state.guestStar.enabled
+                    ? 'Guest Live (2-Cam)'
+                    : state.guestStar.guestJoined && !state.guestStar.enabled
+                      ? 'Terhubung (Solo Standby)'
+                      : state.guestStar.enabled
+                        ? 'Waiting'
+                        : 'Solo'}
                 </span>
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0B0C10] border border-white/8">
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#120B08] border border-[#D4A373]/14">
               <button
                 type="button"
                 onClick={() => onUpdateGuestStar({ enabled: false })}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`min-h-[36px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   !state.guestStar.enabled
-                    ? 'bg-zinc-800 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#D4A373] text-[#1A100B]'
+                    : 'text-[#C9AE94] hover:text-[#FAF2EA]'
                 }`}
               >
                 <span>Solo Camera</span>
@@ -1012,10 +1151,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onUpdateGuestStar({ enabled: true })}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`min-h-[36px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   state.guestStar.enabled
-                    ? 'bg-[#FF3B5C] text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-gradient-to-r from-[#C85A42] to-[#B0713E] text-[#FFF8F2]'
+                    : 'text-[#C9AE94] hover:text-[#FAF2EA]'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1026,7 +1165,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="dashboard-guest-name"
-                className="text-[11px] font-medium text-zinc-400 block"
+                className="text-[11px] font-medium text-[#C9AE94] block"
               >
                 Guest Star Label
               </label>
@@ -1039,12 +1178,12 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   onUpdateGuestStar({ guestName: e.target.value })
                 }
                 placeholder="Guest Star"
-                className="w-full px-3 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                className="w-full px-3 py-2 rounded-xl bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] outline-none focus:border-[#D4A373]/55"
               />
             </div>
 
-            <p className="text-[11px] text-zinc-400 bg-[#0B0C10] border border-white/8 rounded-xl px-3 py-2">
-              Gunakan kartu <strong className="text-zinc-200">3-Device Studio Setup</strong> di atas untuk menyalin link <strong className="text-amber-300">Guest Star (Device 2)</strong> atau <strong className="text-amber-300">Panel Kontrol (Device 3)</strong> dengan kode room yang sama (<span className="font-mono text-zinc-200">{state.guestStar.roomId}</span>).
+            <p className="text-[11px] text-[#C9AE94] bg-[#120B08] border border-[#D4A373]/12 rounded-xl px-3 py-2.5 leading-relaxed">
+              Gunakan kartu <strong className="text-[#FAF2EA]">3-Device Studio Setup</strong> di atas untuk menyalin link <strong className="text-[#E6B88A]">Guest Star (Device 2)</strong> atau <strong className="text-[#E6B88A]">Panel Kontrol (Device 3)</strong> dengan kode room yang sama (<span className="font-mono text-[#FAF2EA]">{state.guestStar.roomId}</span>).
             </p>
 
             {(state.guestStar.enabled || state.guestStar.guestJoined) && (
@@ -1056,10 +1195,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       guestMuted: !state.guestStar.guestMuted,
                     })
                   }
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                  className={`min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                     state.guestStar.guestMuted
-                      ? 'bg-rose-500/20 border-rose-500/35 text-rose-200'
-                      : 'bg-[#0B0C10] border-white/10 text-zinc-200 hover:bg-white/5'
+                      ? 'bg-[#5E2A22]/85 border-[#C86B58]/40 text-[#FDE8E2]'
+                      : 'bg-[#120B08] border-[#D4A373]/18 text-[#FAF2EA] hover:bg-[#271912]'
                   }`}
                 >
                   {state.guestStar.guestMuted ? (
@@ -1069,7 +1208,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     </>
                   ) : (
                     <>
-                      <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                      <Mic className="w-3.5 h-3.5 text-[#8CC084]" />
                       <span>Guest Mic Live</span>
                     </>
                   )}
@@ -1082,7 +1221,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       onUpdateGuestStar({ enabled: false, guestJoined: false });
                       onRegenerateGuestRoom();
                     }}
-                    className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-200 transition-colors cursor-pointer shrink-0"
+                    className="min-h-[38px] px-3 py-2 rounded-xl bg-[#5E2A22]/75 hover:bg-[#703228] border border-[#C86B58]/35 text-xs font-semibold text-[#FDE8E2] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     End Guest
                   </button>
@@ -1092,32 +1231,32 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           </div>
 
           {/* Real-Life Love Spam & Ambient Viewer Reactions */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-3.5">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-3.5 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Love Spam & Reactions
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   Organic ambient taps + instant bursts (or double-tap stage)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setAmbientHeartsOn((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   ambientHeartsOn
-                    ? 'bg-[#FF3B5C]/15 border-[#FF3B5C]/35 text-[#FF8599]'
-                    : 'bg-[#0B0C10] border-white/10 text-zinc-400'
+                    ? 'bg-[#C85A42]/18 border-[#C85A42]/40 text-[#F5A897]'
+                    : 'bg-[#120B08] border-[#D4A373]/14 text-[#B99E85]'
                 }`}
               >
                 {ambientHeartsOn ? 'Ambient Hearts On' : 'Ambient Off'}
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-zinc-400">
+            <div className="flex items-center justify-between text-xs text-[#C9AE94]">
               <span>Live heart counter</span>
-              <span className="font-mono tabular-nums text-zinc-200 font-semibold">
+              <span className="font-mono tabular-nums text-[#FAF2EA] font-semibold">
                 {state.likeCount.toLocaleString()} likes
               </span>
             </div>
@@ -1126,19 +1265,19 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onTriggerBurst('heart', 1)}
-                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#0B0C10] border border-white/10 hover:border-[#FF3B5C]/50 hover:bg-[#FF3B5C]/10 active:scale-95 transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#120B08] border border-[#D4A373]/14 hover:border-[#C85A42]/55 hover:bg-[#C85A42]/10 active:scale-95 transition-all cursor-pointer"
               >
-                <Heart className="w-4 h-4 text-[#FF3B5C] fill-[#FF3B5C]" />
-                <span className="text-xs font-medium text-white">Tap +1</span>
+                <Heart className="w-4 h-4 text-[#D66853] fill-[#D66853]" />
+                <span className="text-xs font-medium text-[#FAF2EA]">Tap +1</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onTriggerBurst('heart', 12)}
-                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#FF3B5C]/15 border border-[#FF3B5C]/35 hover:bg-[#FF3B5C]/25 active:scale-95 transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#C85A42]/16 border border-[#C85A42]/38 hover:bg-[#C85A42]/24 active:scale-95 transition-all cursor-pointer"
               >
-                <Zap className="w-4 h-4 text-[#FF6B84]" />
-                <span className="text-xs font-semibold text-white">
+                <Zap className="w-4 h-4 text-[#F3A192]" />
+                <span className="text-xs font-semibold text-[#FAF2EA]">
                   Burst +12
                 </span>
               </button>
@@ -1146,7 +1285,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onTriggerBurst('heart', 35)}
-                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#FF3B5C] hover:bg-[#ff5270] text-white shadow-sm active:scale-95 transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-gradient-to-br from-[#C85A42] to-[#9E3F2C] hover:brightness-110 text-[#FFF8F2] shadow-sm active:scale-95 transition-all cursor-pointer"
               >
                 <Heart className="w-4 h-4 fill-white" />
                 <span className="text-xs font-bold">Spam +35</span>
@@ -1157,15 +1296,15 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onTriggerBurst('sparkle', 8)}
-                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#0B0C10] border border-white/10 hover:bg-white/5 text-xs text-zinc-200 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#120B08] border border-[#D4A373]/14 hover:bg-[#271912] text-xs text-[#DEC7B0] active:scale-95 transition-all cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <Sparkles className="w-3.5 h-3.5 text-[#E6B88A]" />
                 <span>Sparkles</span>
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerBurst('clap', 8)}
-                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#0B0C10] border border-white/10 hover:bg-white/5 text-xs text-zinc-200 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#120B08] border border-[#D4A373]/14 hover:bg-[#271912] text-xs text-[#DEC7B0] active:scale-95 transition-all cursor-pointer"
               >
                 <span>🙌</span>
                 <span>Applause</span>
@@ -1173,32 +1312,32 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onTriggerBurst('fire', 8)}
-                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#0B0C10] border border-white/10 hover:bg-white/5 text-xs text-zinc-200 active:scale-95 transition-all cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-[#120B08] border border-[#D4A373]/14 hover:bg-[#271912] text-xs text-[#DEC7B0] active:scale-95 transition-all cursor-pointer"
               >
-                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                <Flame className="w-3.5 h-3.5 text-[#E6B88A]" />
                 <span>Hype</span>
               </button>
             </div>
           </div>
 
           {/* Gifts + Face-Tracked Wearable AR Filters */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-4">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Gifts & Face-Tracked Filters
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   Detects host face & follows head movement automatically
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setAutoRandomGifts((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   autoRandomGifts
-                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                    : 'bg-[#0B0C10] border-white/10 text-zinc-400'
+                    ? 'bg-[#D4A373]/18 border-[#D4A373]/40 text-[#F5D6B3]'
+                    : 'bg-[#120B08] border-[#D4A373]/14 text-[#B99E85]'
                 }`}
               >
                 {autoRandomGifts ? 'Auto Gifts On' : 'Auto Off'}
@@ -1208,27 +1347,27 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             <button
               type="button"
               onClick={triggerRandomGiftDrop}
-              className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-[#FF3B5C] hover:opacity-95 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+              className="w-full min-h-[40px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#D4A373] to-[#C85A42] hover:brightness-110 text-[#1A100B] text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition-all cursor-pointer"
             >
               <Shuffle className="w-3.5 h-3.5" />
               <span>Drop Sudden Random Gift Now</span>
             </button>
 
-            <div className="p-3 rounded-xl bg-[#0B0C10] border border-white/10 space-y-2.5">
+            <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/14 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-                  <Glasses className="w-3.5 h-3.5 text-amber-300" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#FAF2EA]">
+                  <Glasses className="w-3.5 h-3.5 text-[#E6B88A]" />
                   {state.faceFilter.activeFilter ? (
                     <span>
                       Active:{' '}
-                      <strong className="text-amber-300">
+                      <strong className="text-[#F5D6B3]">
                         {state.faceFilter.activeFilter.replace('_', ' ')}
                       </strong>
                       {filterRemainingSec !== null &&
                         ` · ${filterRemainingSec}s`}
                     </span>
                   ) : (
-                    <span className="text-zinc-400">No AR filter worn</span>
+                    <span className="text-[#B99E85]">No AR filter worn</span>
                   )}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -1242,8 +1381,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     }
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
                       state.faceFilter.faceTrackingEnabled
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-zinc-800 text-zinc-400'
+                        ? 'bg-[#6BCB77]/18 text-[#B4F0BC]'
+                        : 'bg-[#271912] text-[#B99E85]'
                     }`}
                     title="Toggle real-time camera face detection"
                   >
@@ -1266,8 +1405,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     }
                     className={`px-2 py-1 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
                       state.faceFilter.pinned
-                        ? 'bg-amber-500 text-zinc-950'
-                        : 'bg-zinc-800 text-zinc-300'
+                        ? 'bg-[#D4A373] text-[#1A100B]'
+                        : 'bg-[#271912] text-[#DEC7B0]'
                     }`}
                   >
                     {state.faceFilter.pinned ? 'Pinned' : 'Pin'}
@@ -1282,7 +1421,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                           expiresAt: null,
                         })
                       }
-                      className="px-2 py-1 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 transition-colors cursor-pointer"
+                      className="px-2 py-1 rounded text-[10px] font-semibold bg-[#5E2A22]/85 text-[#FDE8E2] hover:bg-[#703228] transition-colors cursor-pointer"
                     >
                       Clear
                     </button>
@@ -1290,7 +1429,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-[10px] text-zinc-400">
+              <div className="grid grid-cols-3 gap-2 text-[10px] text-[#C9AE94]">
                 <label className="space-y-1">
                   <span>Nudge Y ({Math.round(state.faceFilter.offsetY)}%)</span>
                   <input
@@ -1301,7 +1440,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onChange={(e) =>
                       onUpdateFilter({ offsetY: Number(e.target.value) })
                     }
-                    className="w-full accent-amber-400 cursor-pointer"
+                    className="w-full accent-[#D4A373] cursor-pointer"
                   />
                 </label>
                 <label className="space-y-1">
@@ -1314,7 +1453,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onChange={(e) =>
                       onUpdateFilter({ offsetX: Number(e.target.value) })
                     }
-                    className="w-full accent-amber-400 cursor-pointer"
+                    className="w-full accent-[#D4A373] cursor-pointer"
                   />
                 </label>
                 <label className="space-y-1">
@@ -1328,7 +1467,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onChange={(e) =>
                       onUpdateFilter({ scale: Number(e.target.value) })
                     }
-                    className="w-full accent-amber-400 cursor-pointer"
+                    className="w-full accent-[#D4A373] cursor-pointer"
                   />
                 </label>
               </div>
@@ -1337,7 +1476,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="gift-sender-input"
-                className="text-[11px] font-medium text-zinc-400"
+                className="text-[11px] font-medium text-[#C9AE94]"
               >
                 Gift Sender Handle
               </label>
@@ -1346,7 +1485,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 type="text"
                 value={giftSender}
                 onChange={(e) => setGiftSender(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                className="w-full px-3 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] outline-none focus:border-[#D4A373]/55"
               />
               <div className="flex flex-wrap gap-1 pt-0.5">
                 {SUGGESTED_SENDERS.slice(0, 6).map((s) => (
@@ -1356,8 +1495,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onClick={() => setGiftSender(s.name)}
                     className={`px-2 py-0.5 rounded-md text-[11px] transition-colors cursor-pointer ${
                       giftSender === s.name
-                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
-                        : 'bg-[#0B0C10] text-zinc-400 border border-white/8 hover:text-zinc-200'
+                        ? 'bg-[#D4A373]/18 text-[#F5D6B3] border border-[#D4A373]/38'
+                        : 'bg-[#120B08] text-[#B99E85] border border-[#D4A373]/12 hover:text-[#FAF2EA]'
                     }`}
                   >
                     {s.name}
@@ -1384,27 +1523,27 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                         selectedSenderColor,
                       )
                     }
-                    className={`relative flex flex-col items-center gap-1 p-2.5 rounded-xl bg-[#0B0C10] border transition-all active:scale-95 cursor-pointer ${
+                    className={`relative flex flex-col items-center gap-1 p-2.5 rounded-xl bg-[#120B08] border transition-all active:scale-95 cursor-pointer ${
                       gift.filterId
-                        ? 'border-amber-400/25 hover:border-amber-400/60'
-                        : 'border-white/10 hover:border-white/25'
+                        ? 'border-[#D4A373]/28 hover:border-[#D4A373]/60'
+                        : 'border-[#D4A373]/14 hover:border-[#D4A373]/35'
                     }`}
                   >
                     {gift.filterId && (
-                      <span className="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase text-amber-300">
+                      <span className="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase text-[#E6B88A]">
                         AR
                       </span>
                     )}
                     {liveCombo && (
-                      <span className="absolute top-1.5 right-1.5 font-mono tabular-nums text-[10px] font-bold text-amber-300">
+                      <span className="absolute top-1.5 right-1.5 font-mono tabular-nums text-[10px] font-bold text-[#E6B88A]">
                         x{liveCombo.comboCount}
                       </span>
                     )}
                     <GiftVisual giftId={gift.id} className="w-9 h-9" />
-                    <span className="text-[11px] font-medium text-white truncate max-w-full">
+                    <span className="text-[11px] font-medium text-[#FAF2EA] truncate max-w-full">
                       {gift.name}
                     </span>
-                    <span className="text-[10px] font-mono tabular-nums text-amber-300/90">
+                    <span className="text-[10px] font-mono tabular-nums text-[#E6B88A]/90">
                       {gift.coins}
                     </span>
                   </button>
@@ -1420,20 +1559,20 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
             mobileSection === 'chat' ? 'block' : 'hidden lg:block'
           }`}
         >
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-4">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Lively English Chat Stream
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   Organic audience chatter across 4 manners chapters
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClearChat}
-                className="text-[11px] text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer shrink-0"
+                className="text-[11px] text-[#B99E85] hover:text-[#F3A192] transition-colors cursor-pointer shrink-0"
               >
                 Clear Chat
               </button>
@@ -1452,14 +1591,14 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     onClick={() => setActivePhaseId(phase.id)}
                     className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-amber-500/15 border-amber-400/40 text-white'
-                        : 'bg-[#0B0C10] border-white/8 text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#D4A373]/16 border-[#D4A373]/42 text-[#FBF4EC]'
+                        : 'bg-[#120B08] border-[#D4A373]/12 text-[#B99E85] hover:text-[#FAF2EA]'
                     }`}
                   >
                     <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
                       <span
                         className={
-                          isSelected ? 'text-amber-300 font-semibold' : ''
+                          isSelected ? 'text-[#E6B88A] font-semibold' : ''
                         }
                       >
                         {phase.indexLabel}
@@ -1476,15 +1615,15 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               })}
             </div>
 
-            <div className="p-3 rounded-xl bg-[#0B0C10] border border-white/8 space-y-3">
+            <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/14 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAutoPlaying((a) => !a)}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     isAutoPlaying
-                      ? 'bg-amber-500 text-zinc-950'
-                      : 'bg-zinc-800 hover:bg-zinc-700 text-white'
+                      ? 'bg-[#D4A373] text-[#1A100B]'
+                      : 'bg-[#271912] hover:bg-[#342219] text-[#FAF2EA]'
                   }`}
                 >
                   {isAutoPlaying ? (
@@ -1503,7 +1642,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 <button
                   type="button"
                   onClick={fireNextInPhase}
-                  className="inline-flex items-center gap-1.5 py-2 px-3 rounded-lg bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 py-2 px-3 rounded-lg bg-gradient-to-r from-[#C85A42] to-[#B0713E] hover:brightness-110 text-[#FFF8F2] text-xs font-semibold transition-all cursor-pointer"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                   <span>Next</span>
@@ -1512,7 +1651,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => fireNextBurst(5)}
-                  className="py-2 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
+                  className="min-h-[38px] py-2 px-2.5 rounded-lg bg-[#271912] hover:bg-[#342219] text-[#FAF2EA] text-xs font-medium transition-colors cursor-pointer"
                   title="Send next 5 lines quickly"
                 >
                   +5
@@ -1526,7 +1665,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       [currentPhase.id]: 0,
                     }))
                   }
-                  className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  className="min-h-[38px] p-2 rounded-lg bg-[#1F130E] hover:bg-[#2E1D15] text-[#C9AE94] hover:text-[#FAF2EA] transition-colors cursor-pointer"
                   title="Reset phase cursor"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1542,8 +1681,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       onClick={() => setChatSpeed(spd)}
                       className={`px-2 py-0.5 rounded capitalize transition-colors cursor-pointer ${
                         chatSpeed === spd
-                          ? 'bg-zinc-800 text-amber-300 font-medium'
-                          : 'text-zinc-500 hover:text-zinc-300'
+                          ? 'bg-[#2C1D16] text-[#F5D6B3] font-medium'
+                          : 'text-[#9F836A] hover:text-[#DEC7B0]'
                       }`}
                     >
                       {spd}
@@ -1556,8 +1695,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   onClick={() => setAutoAdvancePhases((v) => !v)}
                   className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                     autoAdvancePhases
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-zinc-900 text-zinc-400'
+                      ? 'bg-[#6BCB77]/16 text-[#B4F0BC]'
+                      : 'bg-[#1F130E] text-[#B99E85]'
                   }`}
                 >
                   {autoAdvancePhases ? 'Auto Next Topic' : 'Loop This Topic'}
@@ -1584,10 +1723,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     }}
                     className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer group ${
                       isNext
-                        ? 'bg-amber-500/10 border-amber-400/45'
+                        ? 'bg-[#D4A373]/14 border-[#D4A373]/48'
                         : isSent
-                          ? 'bg-[#0B0C10]/60 border-white/5 opacity-60 hover:opacity-100'
-                          : 'bg-[#0B0C10] border-white/8 hover:border-white/20'
+                          ? 'bg-[#120B08]/60 border-[#D4A373]/8 opacity-60 hover:opacity-100'
+                          : 'bg-[#120B08] border-[#D4A373]/14 hover:border-[#D4A373]/30'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1597,13 +1736,13 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       >
                         {line.username}
                       </span>
-                      <span className="text-[10px] font-mono text-zinc-500 group-hover:text-amber-300">
+                      <span className="text-[10px] font-mono text-[#9F836A] group-hover:text-[#E6B88A]">
                         {isNext ? 'NEXT' : isSent ? 'Sent · Resend' : 'Fire'}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-200 mt-1 leading-snug">
+                    <p className="text-xs text-[#F4E6D8] mt-1 leading-snug">
                       {line.replyTo && (
-                        <span className="text-amber-300 mr-1">
+                        <span className="text-[#E6B88A] mr-1">
                           @{line.replyTo}
                         </span>
                       )}
@@ -1616,10 +1755,10 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
             <form
               onSubmit={handleCustomChatSubmit}
-              className="pt-3 border-t border-white/8 space-y-2.5"
+              className="pt-3 border-t border-[#D4A373]/12 space-y-2.5"
             >
-              <span className="text-xs font-medium text-zinc-300 inline-flex items-center gap-1.5">
-                <MessageSquarePlus className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-xs font-medium text-[#DEC7B0] inline-flex items-center gap-1.5">
+                <MessageSquarePlus className="w-3.5 h-3.5 text-[#E6B88A]" />
                 Custom Live Chat
               </span>
               <div className="grid grid-cols-2 gap-2">
@@ -1628,14 +1767,14 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   value={customUser}
                   onChange={(e) => setCustomUser(e.target.value)}
                   placeholder="Username"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55"
                 />
                 <input
                   type="text"
                   value={customReplyTo}
                   onChange={(e) => setCustomReplyTo(e.target.value)}
                   placeholder="@replyTo (optional)"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55"
                 />
               </div>
               <div className="flex gap-2">
@@ -1644,11 +1783,11 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   value={customText}
                   onChange={(e) => setCustomText(e.target.value)}
                   placeholder="Type natural English comment…"
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55"
                 />
                 <button
                   type="submit"
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="px-3.5 py-2 rounded-xl bg-[#D4A373] hover:bg-[#E0B589] text-[#1A100B] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Send</span>
@@ -1665,20 +1804,23 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
           }`}
         >
           {/* Chill Podcast Audio */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-3.5">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-3.5 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Chill Podcast Audio
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  {studioMode === 'panel'
-                    ? 'Memutar musik santai langsung di Device 1 (Host Live)'
-                    : 'Lo-fi beats, acoustic Rhodes & calming rain beds'}
+                <p className="text-xs text-[#C9AE94] mt-0.5">
+                  {state.showScene !== 'live'
+                    ? 'Otomatis mulai saat klik Mulai Live (tidak bentrok dengan Starting Soon)'
+                    : studioMode === 'panel'
+                      ? 'Memutar musik santai langsung di Device 1 (Host Live)'
+                      : 'Lo-fi beats, acoustic Rhodes & calming rain beds'}
                 </p>
               </div>
               <button
                 type="button"
+                disabled={state.showScene !== 'live'}
                 onClick={() =>
                   onPatchState({
                     ambientAudio: {
@@ -1687,13 +1829,25 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     },
                   })
                 }
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                  state.ambientAudio.enabled
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+                title={
+                  state.showScene !== 'live'
+                    ? 'Mulai Live terlebih dahulu agar musik tidak bentrok dengan Starting Soon'
+                    : 'Play / Pause musik live'
+                }
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
+                  state.showScene !== 'live'
+                    ? 'bg-[#120B08] text-[#8E7058] border border-[#D4A373]/14 cursor-not-allowed'
+                    : state.ambientAudio.enabled
+                      ? 'bg-[#D4A373] text-[#1A100B] cursor-pointer'
+                      : 'bg-[#271912] hover:bg-[#342219] text-[#FAF2EA] border border-[#D4A373]/18 cursor-pointer'
                 }`}
               >
-                {state.ambientAudio.enabled ? (
+                {state.showScene !== 'live' ? (
+                  <>
+                    <VolumeX className="w-3.5 h-3.5" />
+                    <span>Siap Saat Live</span>
+                  </>
+                ) : state.ambientAudio.enabled ? (
                   <>
                     <Volume2 className="w-3.5 h-3.5" />
                     <span>Playing</span>
@@ -1718,19 +1872,19 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       onPatchState({
                         ambientAudio: {
                           ...state.ambientAudio,
-                          enabled: true,
+                          enabled: state.showScene === 'live',
                           preset: preset.id as AudioPresetId,
                         },
                       })
                     }
                     className={`text-left px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
                       selected
-                        ? 'bg-amber-500/12 border-amber-400/40 text-white'
-                        : 'bg-[#0B0C10] border-white/8 text-zinc-300 hover:border-white/20'
+                        ? 'bg-[#D4A373]/14 border-[#D4A373]/42 text-[#FBF4EC]'
+                        : 'bg-[#120B08] border-[#D4A373]/12 text-[#DEC7B0] hover:border-[#D4A373]/28'
                     }`}
                   >
                     <div className="text-xs font-medium">{preset.label}</div>
-                    <div className="text-[11px] text-zinc-400">
+                    <div className="text-[11px] text-[#B99E85]">
                       {preset.description}
                     </div>
                   </button>
@@ -1738,12 +1892,100 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-4 pt-1">
-              <label className="flex-1 flex items-center gap-2 text-xs text-zinc-300">
-                <span className="shrink-0">Volume</span>
+            {state.ambientAudio.preset === 'youtube_track' && (
+              <div className="p-3 rounded-xl bg-[#120B08] border border-[#D4A373]/25 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="youtube-bgm-url"
+                    className="text-[11px] font-medium text-[#E6B88A]"
+                  >
+                    Link Musik YouTube
+                  </label>
+                  {state.ambientAudio.youtubeUrl !== DEFAULT_YOUTUBE_BGM_URL && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPatchState({
+                          ambientAudio: {
+                            ...state.ambientAudio,
+                            youtubeUrl: DEFAULT_YOUTUBE_BGM_URL,
+                          },
+                        })
+                      }
+                      className="text-[10px] text-[#E6B88A] hover:underline cursor-pointer"
+                    >
+                      Reset Default
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="youtube-bgm-url"
+                  type="url"
+                  value={state.ambientAudio.youtubeUrl || DEFAULT_YOUTUBE_BGM_URL}
+                  onChange={(e) =>
+                    onPatchState({
+                      ambientAudio: {
+                        ...state.ambientAudio,
+                        youtubeUrl: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="https://youtu.be/G5tnusLb7bc"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#1A100C] border border-[#D4A373]/18 text-[11px] text-[#FAF2EA] outline-none focus:border-[#D4A373]/55"
+                />
+              </div>
+            )}
+
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#DEC7B0] font-mono tabular-nums">
+                  Volume Musik ({Math.round(state.ambientAudio.volume * 100)}%)
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      ambientAudio: {
+                        ...state.ambientAudio,
+                        sfxEnabled: !state.ambientAudio.sfxEnabled,
+                      },
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                    state.ambientAudio.sfxEnabled
+                      ? 'bg-[#6BCB77]/16 border-[#6BCB77]/32 text-[#B4F0BC]'
+                      : 'bg-[#120B08] border-[#D4A373]/14 text-[#B99E85]'
+                  }`}
+                >
+                  {state.ambientAudio.sfxEnabled ? 'Gift Chime On' : 'Chime Off'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      ambientAudio: {
+                        ...state.ambientAudio,
+                        volume: Math.max(
+                          0,
+                          Number((state.ambientAudio.volume - 0.1).toFixed(2)),
+                        ),
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 hover:bg-[#271912] text-xs font-semibold text-[#FAF2EA] transition-colors cursor-pointer shrink-0"
+                  title="Kecilin volume (-10%)"
+                >
+                  <Volume1 className="w-3.5 h-3.5 text-[#E6B88A]" />
+                  <span>-</span>
+                </button>
+
                 <input
                   type="range"
-                  min={0.05}
+                  min={0}
                   max={1}
                   step={0.05}
                   value={state.ambientAudio.volume}
@@ -1755,39 +1997,41 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                       },
                     })
                   }
-                  className="w-full accent-amber-400 cursor-pointer"
+                  aria-label="Volume musik"
+                  className="flex-1 accent-[#D4A373] cursor-pointer"
                 />
-              </label>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onPatchState({
-                    ambientAudio: {
-                      ...state.ambientAudio,
-                      sfxEnabled: !state.ambientAudio.sfxEnabled,
-                    },
-                  })
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer shrink-0 ${
-                  state.ambientAudio.sfxEnabled
-                    ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                    : 'bg-[#0B0C10] border-white/10 text-zinc-400'
-                }`}
-              >
-                {state.ambientAudio.sfxEnabled ? 'Gift Chime On' : 'Chime Off'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      ambientAudio: {
+                        ...state.ambientAudio,
+                        volume: Math.min(
+                          1,
+                          Number((state.ambientAudio.volume + 0.1).toFixed(2)),
+                        ),
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 hover:bg-[#271912] text-xs font-semibold text-[#FAF2EA] transition-colors cursor-pointer shrink-0"
+                  title="Perbesar volume (+10%)"
+                >
+                  <Volume2 className="w-3.5 h-3.5 text-[#E6B88A]" />
+                  <span>+</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Manual Q&A Spotlight Controller */}
-          <div className="rounded-2xl bg-[#13151E] border border-white/8 p-5 space-y-4">
+          <div className="rounded-2xl bg-[#1A100C] border border-[#D4A373]/16 p-5 space-y-4 shadow-[inset_0_1px_0_rgba(255,235,214,0.05)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display font-semibold text-base text-white">
+                <h2 className="font-display font-semibold text-base text-[#FBF4EC]">
                   Q&A Spotlight (Manual Cue)
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-[#C9AE94] mt-0.5">
                   Questions stay hidden until you push them on air
                 </p>
               </div>
@@ -1795,7 +2039,7 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetActiveQa(null)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 hover:bg-rose-500/25 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5E2A22]/80 border border-[#C86B58]/40 text-[#FDE8E2] hover:bg-[#703228] text-xs font-semibold transition-colors cursor-pointer shrink-0"
                 >
                   <EyeOff className="w-3.5 h-3.5" />
                   <span>Hide Q&A</span>
@@ -1803,22 +2047,22 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
               )}
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#0B0C10] border border-white/10">
+            <div className="p-3.5 rounded-xl bg-[#120B08] border border-[#D4A373]/14">
               {activeQa ? (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-amber-300 font-medium">
+                  <div className="flex items-center justify-between text-[11px] text-[#E6B88A] font-medium">
                     <span className="inline-flex items-center gap-1">
                       <Pin className="w-3 h-3" />
                       Showing on Live · @{activeQa.author}
                     </span>
-                    <span className="text-zinc-400">{activeQa.topic}</span>
+                    <span className="text-[#B99E85]">{activeQa.topic}</span>
                   </div>
-                  <p className="text-xs text-white leading-relaxed">
+                  <p className="text-xs text-[#FBF4EC] leading-relaxed">
                     {activeQa.question}
                   </p>
                 </div>
               ) : (
-                <div className="text-xs text-zinc-400">
+                <div className="text-xs text-[#B99E85]">
                   No Q&A card currently visible on Live Output.
                 </div>
               )}
@@ -1832,24 +2076,24 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                     key={item.id}
                     className={`p-3 rounded-xl border transition-colors space-y-2 ${
                       isOnLive
-                        ? 'bg-amber-500/12 border-amber-400/45'
-                        : 'bg-[#0B0C10] border-white/8'
+                        ? 'bg-[#D4A373]/14 border-[#D4A373]/48'
+                        : 'bg-[#120B08] border-[#D4A373]/12'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-zinc-300 font-medium">
+                      <span className="text-[#DEC7B0] font-medium">
                         @{item.author} · {item.topic}
                       </span>
                       <button
                         type="button"
                         onClick={() => onRemoveQa(item.id)}
-                        className="text-zinc-500 hover:text-rose-400 transition-colors cursor-pointer"
+                        className="text-[#8E7058] hover:text-[#F3A192] transition-colors cursor-pointer"
                         title="Remove question"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <p className="text-xs text-zinc-100 leading-relaxed">
+                    <p className="text-xs text-[#FAF2EA] leading-relaxed">
                       {item.question}
                     </p>
                     <div className="pt-1 flex justify-end">
@@ -1860,8 +2104,8 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                         }
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                           isOnLive
-                            ? 'bg-amber-500 text-zinc-950'
-                            : 'bg-zinc-800 hover:bg-zinc-700 text-white'
+                            ? 'bg-[#D4A373] text-[#1A100B]'
+                            : 'bg-[#271912] hover:bg-[#342219] text-[#FAF2EA]'
                         }`}
                       >
                         {isOnLive ? (
@@ -1884,9 +2128,9 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
 
             <form
               onSubmit={handleAddQaSubmit}
-              className="pt-3 border-t border-white/8 space-y-2.5"
+              className="pt-3 border-t border-[#D4A373]/12 space-y-2.5"
             >
-              <span className="text-xs font-medium text-zinc-300 block">
+              <span className="text-xs font-medium text-[#DEC7B0] block">
                 Queue New Q&A Question
               </span>
               <div className="grid grid-cols-2 gap-2">
@@ -1895,14 +2139,14 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                   value={qaAuthor}
                   onChange={(e) => setQaAuthor(e.target.value)}
                   placeholder="Listener @handle"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55"
                 />
                 <input
                   type="text"
                   value={qaTopic}
                   onChange={(e) => setQaTopic(e.target.value)}
                   placeholder="Topic (e.g. Empathy)"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55"
                 />
               </div>
               <textarea
@@ -1910,11 +2154,11 @@ export const ControlDashboard: React.FC<ControlDashboardProps> = ({
                 value={qaQuestion}
                 onChange={(e) => setQaQuestion(e.target.value)}
                 placeholder="Type an audience question for the host…"
-                className="w-full px-3 py-2 rounded-xl bg-[#0B0C10] border border-white/10 text-xs text-white outline-none focus:border-amber-400/50 resize-none"
+                className="w-full px-3 py-2 rounded-xl bg-[#120B08] border border-[#D4A373]/18 text-xs text-[#FAF2EA] placeholder:text-[#8E7058] outline-none focus:border-[#D4A373]/55 resize-none"
               />
               <button
                 type="submit"
-                className="w-full py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full min-h-[38px] py-2 px-3 rounded-xl bg-[#271912] hover:bg-[#342219] border border-[#D4A373]/20 text-[#FAF2EA] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add to Q&A Queue</span>

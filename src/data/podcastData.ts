@@ -14,6 +14,13 @@ export const HOST_AVATAR_URL = `${BASE_URL}src/assets/images/host_avatar_horizon
 
 export const COZY_BACKDROP_URL = `${BASE_URL}src/assets/images/cozy_studio_backdrop_1794981373521.jpg`;
 
+export const INTRO_STARTING_SOON_VIDEO_URL = `${BASE_URL}assets/aistudio/gemini_generated_video_6db9135d_9336d8c6.mp4`;
+
+export const OUTRO_THANK_YOU_VIDEO_URL = `${BASE_URL}assets/aistudio/gemini_generated_video_0e2c0468_282b3a78.mp4`;
+
+export const DEFAULT_YOUTUBE_BGM_URL =
+  'https://youtu.be/G5tnusLb7bc?si=1GtH31nInZVhcvN_';
+
 export const GIFT_CATALOG: GiftDefinition[] = [
   {
     id: 'shades',
@@ -155,6 +162,11 @@ export const AMBIENT_AUDIO_PRESETS: {
   label: string;
   description: string;
 }[] = [
+  {
+    id: 'youtube_track',
+    label: 'YouTube BGM Link (Utama)',
+    description: 'Putar audio dari link YouTube (https://youtu.be/G5tnusLb7bc)',
+  },
   {
     id: 'lofi_chill_podcast',
     label: 'Chill Podcast Lo-Fi Beat',
@@ -790,35 +802,26 @@ export const CHAT_PHASES: ChatPhase[] = [
 
 export const INITIAL_QA_QUEUE: QaItem[] = [
   {
-    id: 'qa-1',
-    author: 'sultan_hakim',
-    topic: 'Magic Words',
+    id: 'qa-nabilah-please',
+    author: 'nabilah_listener',
+    topic: 'Ask Nabilah · Please',
     question:
-      'Why do you think people forget basic polite words like "please" or "thank you" when they get too comfortable with close friends?',
+      "I wanna ask to nabilah, why is saying 'please' so important when we need help?",
     createdAt: 1,
   },
   {
-    id: 'qa-2',
-    author: 'zayn_fan_07',
-    topic: 'Apologies',
+    id: 'qa-qia-sorry',
+    author: 'qia_fan',
+    topic: 'Ask Qia · Sorry',
     question:
-      'Saying sorry takes real courage—what is the difference between a forced apology and one that actually heals a friendship?',
+      "I wanna ask to Qia, Why is it hard for some people to say 'sorry'?",
     createdAt: 2,
   },
   {
-    id: 'qa-3',
-    author: 'fira_rizkya',
-    topic: 'Everyday Etiquette',
-    question:
-      'What is one small polite habit in public or online chat that immediately makes you respect someone more?',
+    id: 'qa-magic-words',
+    author: 'horizon_chat',
+    topic: 'Magic Words',
+    question: 'What if we often forget these magic words?',
     createdAt: 3,
-  },
-  {
-    id: 'qa-4',
-    author: 'tedy_saputra',
-    topic: 'Digital Manners',
-    question:
-      'When texting or commenting online, how do we keep our tone warm and respectful without sounding stiff or fake?',
-    createdAt: 4,
   },
 ];

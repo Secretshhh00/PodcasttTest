@@ -68,6 +68,7 @@ function OperatorStudioApp({
     updateFaceFilter,
     updateGuestStar,
     regenerateGuestRoom,
+    resetStartingSoon,
     toggleLive,
     resetTimer,
     pushChat,
@@ -112,7 +113,6 @@ function OperatorStudioApp({
             },
           })
         }
-        onSwitchToDashboard={() => switchMode('panel')}
       />
     );
   }
@@ -131,6 +131,7 @@ function OperatorStudioApp({
       onUpdateFilter={updateFaceFilter}
       onUpdateGuestStar={updateGuestStar}
       onRegenerateGuestRoom={regenerateGuestRoom}
+      onResetStartingSoon={resetStartingSoon}
       onToggleLive={toggleLive}
       onResetTimer={resetTimer}
       onPushChat={pushChat}

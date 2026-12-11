@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import {
   CHAT_PHASES,
+  DEFAULT_YOUTUBE_BGM_URL,
   GIFT_CATALOG,
   INITIAL_QA_QUEUE,
 } from './src/data/podcastData.ts';
@@ -38,8 +39,9 @@ let liveState: LiveState = {
   streamTitle: 'Manners & Magic Words · Cozy Talk',
   aspectMode: '9:16',
   hudScale: 'large',
-  isLive: true,
-  startedAt: Date.now(),
+  showScene: 'starting_soon',
+  isLive: false,
+  startedAt: null,
   viewerCount: 342,
   viewerDriftEnabled: true,
   likeCount: 12480,
@@ -59,13 +61,14 @@ let liveState: LiveState = {
   },
   nowPlaying: {
     visible: false,
-    track: 'Rain on Warm Vinyl',
-    artist: 'Sunset Tapes · Lo-Fi Mix',
+    track: 'Cozy Podcast BGM',
+    artist: 'podcastHorizon · Live Mix',
   },
   ambientAudio: {
     enabled: false,
-    preset: 'lofi_chill_podcast',
-    volume: 0.38,
+    preset: 'youtube_track',
+    youtubeUrl: DEFAULT_YOUTUBE_BGM_URL,
+    volume: 0.45,
     sfxEnabled: true,
   },
   guestStar: {
@@ -114,15 +117,22 @@ function applyAction(action: SyncClientAction): LiveState {
       return liveState;
 
     case 'state:patch': {
+      const nextShowScene = action.patch.showScene ?? liveState.showScene;
+      const nextAmbientBase = action.patch.ambientAudio
+        ? { ...liveState.ambientAudio, ...action.patch.ambientAudio }
+        : liveState.ambientAudio;
+      const nextAmbientAudio =
+        nextShowScene !== 'live'
+          ? { ...nextAmbientBase, enabled: false }
+          : nextAmbientBase;
+
       liveState = {
         ...liveState,
         ...action.patch,
         nowPlaying: action.patch.nowPlaying
           ? { ...liveState.nowPlaying, ...action.patch.nowPlaying }
           : liveState.nowPlaying,
-        ambientAudio: action.patch.ambientAudio
-          ? { ...liveState.ambientAudio, ...action.patch.ambientAudio }
-          : liveState.ambientAudio,
+        ambientAudio: nextAmbientAudio,
         faceFilter: action.patch.faceFilter
           ? { ...liveState.faceFilter, ...action.patch.faceFilter }
           : liveState.faceFilter,
@@ -133,11 +143,48 @@ function applyAction(action: SyncClientAction): LiveState {
       return liveState;
     }
 
-    case 'stream:toggle_live': {
+    case 'show:reset_starting_soon': {
       liveState = {
         ...liveState,
+        showScene: 'starting_soon',
+        isLive: false,
+        startedAt: null,
+        activeQaId: null,
+        activeGifts: [],
+        chatMessages: initialSeedMessages.map((m, idx) => ({
+          ...m,
+          timestamp: Date.now() - (5 - idx) * 3500,
+        })),
+        faceFilter: {
+          ...liveState.faceFilter,
+          activeFilter: null,
+          activatedBy: null,
+          expiresAt: null,
+          pinned: false,
+        },
+        nowPlaying: {
+          ...liveState.nowPlaying,
+          visible: false,
+        },
+        ambientAudio: {
+          ...liveState.ambientAudio,
+          enabled: false,
+        },
+      };
+      return liveState;
+    }
+
+    case 'stream:toggle_live': {
+      const enteringLiveFromIntro =
+        action.isLive && liveState.showScene === 'starting_soon';
+      liveState = {
+        ...liveState,
+        showScene: action.isLive ? 'live' : liveState.showScene,
         isLive: action.isLive,
         startedAt: action.isLive ? liveState.startedAt ?? Date.now() : null,
+        ambientAudio: enteringLiveFromIntro
+          ? { ...liveState.ambientAudio, enabled: true }
+          : liveState.ambientAudio,
       };
       return liveState;
     }

@@ -30,11 +30,14 @@ export type ChatBadge = 'host' | 'mod' | 'top_fan' | 'gifter';
 export type ChatSpeed = 'slow' | 'natural' | 'lively';
 
 export type AudioPresetId =
+  | 'youtube_track'
   | 'lofi_chill_podcast'
   | 'acoustic_coffeehouse'
   | 'rain_chords'
   | 'midnight_pad'
   | 'soft_rain';
+
+export type ShowScene = 'starting_soon' | 'live' | 'outro';
 
 export interface ChatMessage {
   id: string;
@@ -125,6 +128,7 @@ export interface NowPlayingState {
 export interface AmbientAudioState {
   enabled: boolean;
   preset: AudioPresetId;
+  youtubeUrl: string;
   volume: number; // 0 to 1
   sfxEnabled: boolean;
 }
@@ -144,6 +148,7 @@ export interface LiveState {
   streamTitle: string;
   aspectMode: AspectMode;
   hudScale: HudScale;
+  showScene: ShowScene;
   isLive: boolean;
   startedAt: number | null;
   viewerCount: number;
@@ -162,6 +167,7 @@ export interface LiveState {
 export type SyncClientAction =
   | { type: 'state:request'; eventId: string }
   | { type: 'state:patch'; eventId: string; patch: Partial<LiveState> }
+  | { type: 'show:reset_starting_soon'; eventId: string }
   | { type: 'stream:toggle_live'; eventId: string; isLive: boolean }
   | { type: 'stream:reset_timer'; eventId: string }
   | { type: 'chat:push'; eventId: string; message: ChatMessage }

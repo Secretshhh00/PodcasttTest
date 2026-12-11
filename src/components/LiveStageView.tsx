@@ -4,22 +4,16 @@ import {
   Camera,
   CameraOff,
   Check,
-  Columns2,
   Copy,
   Eye,
-  FlipHorizontal2,
   Heart,
-  Maximize2,
   MessageCircle,
-  Mic,
   MicOff,
-  Minimize2,
   Music2,
   Pin,
   RefreshCw,
   Send,
   Share2,
-  SlidersHorizontal,
   Sparkles,
   UserPlus,
   Volume2,
@@ -28,6 +22,8 @@ import {
 import {
   COZY_BACKDROP_URL,
   HOST_AVATAR_URL,
+  INTRO_STARTING_SOON_VIDEO_URL,
+  OUTRO_THANK_YOU_VIDEO_URL,
   SUGGESTED_SENDERS,
 } from '../data/podcastData.ts';
 import type {
@@ -42,6 +38,7 @@ import type {
 import { useCameraStream } from '../hooks/useCameraStream.ts';
 import { useFaceTracker } from '../hooks/useFaceTracker.ts';
 import { useStageGuestPeer } from '../hooks/useGuestStarPeer.ts';
+import { youtubeAudioEngine } from '../utils/youtubeAudio.ts';
 import { FaceFilterOverlay } from './FaceFilterOverlay.tsx';
 import { GiftVisual } from './GiftVisual.tsx';
 import { ReactionOverlay, type TapHeartPop } from './ReactionOverlay.tsx';
@@ -55,7 +52,6 @@ interface LiveStageViewProps {
   onUpdateFilter: (patch: Partial<FaceFilterState>) => void;
   onUpdateGuestStar: (patch: Partial<GuestStarState>) => void;
   onToggleAudio?: () => void;
-  onSwitchToDashboard?: () => void;
 }
 
 const TAP_COLORS = ['#FF3B5C', '#FF6B8B', '#F59E0B', '#F472B6'];
@@ -159,6 +155,69 @@ const SCALE_STYLES: Record<
   },
 };
 
+interface SceneVideoPlayerProps {
+  src: string;
+  active: boolean;
+  muted: boolean;
+  unlockSignal: number;
+  className: string;
+}
+
+const SceneVideoPlayer: React.FC<SceneVideoPlayerProps> = ({
+  src,
+  active,
+  muted,
+  unlockSignal,
+  className,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+
+    if (!active) {
+      el.muted = true;
+      el.pause();
+      return;
+    }
+
+    el.muted = muted;
+    el.volume = 0.85;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        if (!el) return;
+        // Fallback to muted autoplay if browser blocks unmuted video before interaction
+        el.muted = true;
+        el.play().catch(() => undefined);
+      });
+    }
+  }, [active, muted, unlockSignal, src]);
+
+  useEffect(() => {
+    return () => {
+      const el = videoRef.current;
+      if (el) {
+        el.muted = true;
+        el.pause();
+      }
+    };
+  }, []);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      autoPlay
+      loop
+      muted={muted}
+      playsInline
+      className={className}
+    />
+  );
+};
+
 export const LiveStageView: React.FC<LiveStageViewProps> = ({
   state,
   recentBursts,
@@ -167,7 +226,6 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   onUpdateFilter,
   onUpdateGuestStar,
   onToggleAudio,
-  onSwitchToDashboard,
 }) => {
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -190,6 +248,14 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
 
   const [guestMicMutedSelf, setGuestMicMutedSelf] = useState(false);
   const [guestInviteCopied, setGuestInviteCopied] = useState(false);
+  const [ytAudioBlocked, setYtAudioBlocked] = useState(false);
+  const [sceneVideoMuted, setSceneVideoMuted] = useState(false);
+  const [sceneUnlockSignal, setSceneUnlockSignal] = useState(0);
+  const autoSwitchedForGuestRef = useRef(false);
+
+  useEffect(() => {
+    return youtubeAudioEngine.subscribeBlocked(setYtAudioBlocked);
+  }, []);
 
   const stageGuestPeer = useStageGuestPeer({
     roomId: state.guestStar.roomId,
@@ -200,13 +266,22 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     guestMuted: state.guestStar.guestMuted,
     guestName: state.guestStar.guestName,
     onGuestConnected: () => {
-      onUpdateGuestStar({
-        enabled: true,
-        guestJoined: true,
-        guestCamOff: false,
-      });
+      if (!autoSwitchedForGuestRef.current) {
+        autoSwitchedForGuestRef.current = true;
+        onUpdateGuestStar({
+          enabled: true,
+          guestJoined: true,
+          guestCamOff: false,
+        });
+      } else {
+        onUpdateGuestStar({
+          guestJoined: true,
+          guestCamOff: false,
+        });
+      }
     },
     onGuestDisconnected: () => {
+      autoSwitchedForGuestRef.current = false;
       setGuestMicMutedSelf(false);
       onUpdateGuestStar({
         guestJoined: false,
@@ -223,7 +298,6 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     },
   });
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [displayViewers, setDisplayViewers] = useState(state.viewerCount);
@@ -274,20 +348,12 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [state.chatMessages]);
 
-  useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
-
   const bumpControls = () => {
     setControlsVisible(true);
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
       setControlsVisible(false);
-    }, 2800);
+    }, 3200);
   };
 
   useEffect(() => {
@@ -296,18 +362,6 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
   }, []);
-
-  const toggleFullscreen = async () => {
-    try {
-      if (!document.fullscreenElement) {
-        await (stageRootRef.current ?? document.documentElement).requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch {
-      // Ignore fullscreen denial in restricted iframes
-    }
-  };
 
   const activeQa = useMemo(
     () => state.qaQueue.find((q) => q.id === state.activeQaId) ?? null,
@@ -355,10 +409,17 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     }
   };
 
-  // Real-life TikTok double-tap anywhere on live video to pop floating hearts
+  // Real-life TikTok double-tap anywhere on live video to pop floating hearts & unlock audio
   const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (state.showScene === 'live' && state.ambientAudio.enabled) {
+      youtubeAudioEngine.unlock();
+    } else {
+      setSceneUnlockSignal((n) => n + 1);
+    }
     const target = e.target as HTMLElement;
     if (target.closest('button, input, form, select, a')) return;
+
+    if (state.showScene !== 'live') return;
 
     const now = Date.now();
     const isDoubleTap = now - lastTapTimeRef.current < 340;
@@ -383,12 +444,17 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   };
 
   const isPortrait = state.aspectMode === '9:16';
+  const showScene = state.showScene ?? 'live';
+  const hasGuestMedia = Boolean(
+    stageGuestPeer.guestStream ||
+      stageGuestPeer.guestFallbackFrame ||
+      state.guestStar.guestJoined,
+  );
+  const keepGuestMounted = state.guestStar.enabled || hasGuestMedia;
 
   const frameClass = isPortrait
-    ? isFullscreen
-      ? 'relative h-screen max-h-screen aspect-[9/16] max-w-full overflow-hidden bg-[#101218] shadow-[0_0_80px_rgba(0,0,0,0.85)]'
-      : 'relative h-[min(94vh,900px)] aspect-[9/16] max-w-[96vw] rounded-[28px] overflow-hidden bg-[#101218] ring-1 ring-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.85)]'
-    : 'relative w-full h-full overflow-hidden bg-[#101218]';
+    ? 'relative h-[min(94vh,900px)] aspect-[9/16] max-w-[96vw] rounded-[32px] overflow-hidden bg-[#18100C] ring-1 ring-[#D4A373]/35 shadow-[0_32px_100px_rgba(6,3,1,0.95),0_0_0_1px_rgba(255,235,214,0.06)]'
+    : 'relative w-full h-full overflow-hidden bg-[#18100C]';
 
   // Responsive laptop 16:9 chat sizing vs mobile 9:16 sizing
   const chatMaxHeightClass = isPortrait
@@ -403,237 +469,176 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     <div
       ref={stageRootRef}
       onMouseMove={bumpControls}
-      onTouchStart={bumpControls}
-      className="relative w-screen h-screen bg-[#07080C] flex items-center justify-center overflow-hidden select-none"
+      onTouchStart={() => {
+        bumpControls();
+        if (state.showScene === 'live' && state.ambientAudio.enabled) {
+          youtubeAudioEngine.unlock();
+        } else {
+          setSceneUnlockSignal((n) => n + 1);
+        }
+      }}
+      className="relative w-screen h-screen bg-gradient-to-br from-[#140C08] via-[#1B110C] to-[#0E0805] flex items-center justify-center overflow-hidden select-none"
     >
       {isPortrait && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 overflow-hidden"
         >
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[620px] h-[620px] rounded-full bg-amber-500/10 blur-[140px]" />
-          <div className="absolute top-1/3 left-1/2 -translate-x-1/3 w-[420px] h-[420px] rounded-full bg-[#FF3B5C]/10 blur-[130px]" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[680px] h-[680px] rounded-full bg-[#D4A373]/12 blur-[155px]" />
+          <div className="absolute top-1/3 left-1/2 -translate-x-1/3 w-[440px] h-[440px] rounded-full bg-[#8A4E2E]/18 blur-[130px]" />
         </div>
       )}
 
-      {/* Discreet Studio Utility Bar */}
+      {/* Refined Cozy Espresso Host Dock (Cam On/Off & Audio On/Off only) */}
       <div
-        className={`fixed top-4 right-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl bg-black/75 backdrop-blur-md border border-white/12 text-xs text-zinc-200 transition-opacity duration-300 ${
+        className={`fixed top-4 right-4 z-50 flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#20140E]/90 backdrop-blur-xl border border-[#D4A373]/30 shadow-[inset_0_1px_0_rgba(255,235,214,0.08),0_14px_36px_rgba(6,3,1,0.65)] transition-opacity duration-300 ${
           controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
         <button
           type="button"
           onClick={camera.toggleCamera}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
-          title={camera.status === 'active' ? 'Turn off camera' : 'Turn on camera'}
+          className={`min-h-[40px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+            camera.status === 'active'
+              ? 'bg-[#362319] text-[#FBF2E8] border border-[#D4A373]/25 hover:bg-[#432B1F]'
+              : 'bg-[#5E2A22]/80 text-[#FDE8E2] border border-[#C86B58]/40 hover:bg-[#6E3228]'
+          }`}
+          title={camera.status === 'active' ? 'Matikan Kamera' : 'Nyalakan Kamera'}
         >
           {camera.status === 'active' ? (
             <>
-              <Camera className="w-3.5 h-3.5 text-emerald-400" />
+              <Camera className="w-4 h-4 text-[#E6B88A]" />
               <span>Cam On</span>
             </>
           ) : (
             <>
-              <CameraOff className="w-3.5 h-3.5 text-amber-400" />
+              <CameraOff className="w-4 h-4 text-[#F3A192]" />
               <span>Cam Off</span>
             </>
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => camera.setMirrored((m) => !m)}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-            camera.mirrored ? 'bg-white/15 text-white' : 'hover:bg-white/10'
-          }`}
-          title="Mirror camera horizontally"
-        >
-          <FlipHorizontal2 className="w-3.5 h-3.5" />
-          <span>Mirror</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            onUpdateGuestStar({ enabled: !state.guestStar.enabled })
-          }
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-            state.guestStar.enabled
-              ? 'bg-[#FF3B5C]/25 text-rose-200 border border-[#FF3B5C]/40'
-              : 'hover:bg-white/10'
-          }`}
-          title="Toggle 2-Camera Guest Star split-screen"
-        >
-          <Columns2 className="w-3.5 h-3.5" />
-          <span>{state.guestStar.enabled ? '2-Cam Split' : 'Solo Cam'}</span>
-        </button>
-
-        {state.guestStar.enabled &&
-          (stageGuestPeer.guestStream || stageGuestPeer.guestFallbackFrame) && (
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateGuestStar({ guestMuted: !state.guestStar.guestMuted })
-            }
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              state.guestStar.guestMuted
-                ? 'bg-rose-500/20 text-rose-200'
-                : 'hover:bg-white/10 text-emerald-300'
-            }`}
-            title="Mute or unmute Guest Star audio"
-          >
-            {state.guestStar.guestMuted ? (
-              <>
-                <MicOff className="w-3.5 h-3.5" />
-                <span>Guest Muted</span>
-              </>
-            ) : (
-              <>
-                <Mic className="w-3.5 h-3.5" />
-                <span>Guest Audio</span>
-              </>
-            )}
-          </button>
-        )}
-
-        {onToggleAudio && (
-          <button
-            type="button"
-            onClick={onToggleAudio}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              state.ambientAudio.enabled
-                ? 'bg-amber-500/20 text-amber-200'
-                : 'hover:bg-white/10'
-            }`}
-            title="Toggle chill podcast background audio"
-          >
-            {state.ambientAudio.enabled ? (
-              <>
-                <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-                <span>Audio On</span>
-              </>
-            ) : (
-              <>
-                <VolumeX className="w-3.5 h-3.5" />
-                <span>Audio Off</span>
-              </>
-            )}
-          </button>
-        )}
-
-        {camera.devices.length > 1 && (
-          <select
-            value={camera.selectedDeviceId}
-            onChange={(e) => camera.switchDevice(e.target.value)}
-            className="bg-zinc-900/90 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-zinc-200 outline-none max-w-[140px] truncate cursor-pointer"
-            aria-label="Select camera"
-          >
-            {camera.devices.map((d, i) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Camera ${i + 1}`}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium transition-colors cursor-pointer whitespace-nowrap"
-        >
-          {isFullscreen ? (
-            <>
-              <Minimize2 className="w-3.5 h-3.5" />
-              <span>Exit Fullscreen</span>
-            </>
-          ) : (
-            <>
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>Fullscreen</span>
-            </>
-          )}
-        </button>
-
-        {onSwitchToDashboard && (
-          <button
-            type="button"
-            onClick={onSwitchToDashboard}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-zinc-300 transition-colors cursor-pointer whitespace-nowrap"
-            title="Switch to Control Panel"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Panel</span>
-          </button>
-        )}
+        {(showScene !== 'live' || onToggleAudio) && (() => {
+          const isSceneAudioActive =
+            showScene === 'live' ? state.ambientAudio.enabled : !sceneVideoMuted;
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (showScene === 'live') {
+                  onToggleAudio?.();
+                } else {
+                  setSceneVideoMuted((m) => !m);
+                  setSceneUnlockSignal((n) => n + 1);
+                }
+              }}
+              className={`min-h-[40px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                isSceneAudioActive
+                  ? 'bg-gradient-to-r from-[#8E5A35] to-[#6B4024] text-[#FFF5EA] border border-[#E6B88A]/45 shadow-[0_4px_14px_rgba(142,90,53,0.4)] hover:brightness-110'
+                  : 'bg-[#2C1D16] text-[#D7BFA9] border border-[#D4A373]/18 hover:bg-[#38251C]'
+              }`}
+              title="Audio On / Off"
+            >
+              {isSceneAudioActive ? (
+                <>
+                  <Volume2 className="w-4 h-4 text-[#F8D8B0]" />
+                  <span>Audio On</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-4 h-4 text-[#B99D84]" />
+                  <span>Audio Off</span>
+                </>
+              )}
+            </button>
+          );
+        })()}
       </div>
 
       {/* Main Broadcast Stage Canvas (9:16 TikTok or 16:9 Laptop Widescreen) */}
       <div ref={frameRef} onClick={handleStageTap} className={frameClass}>
-        {/* Layer 1: Live Camera Feed (Solo or 50/50 TikTok Dual-Cam Guest Star Split) */}
-        {state.guestStar.enabled ? (
-          <div className="absolute inset-0 grid grid-cols-2 bg-[#0D0E14]">
-            {/* Left Half: Host Camera + Face-Tracked AR Gift Filters */}
-            <div className="relative h-full overflow-hidden border-r-[2px] border-black/95 bg-[#0D0E14]">
-              {camera.status === 'active' ? (
-                <video
-                  ref={camera.attachVideoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  onLoadedMetadata={(e) => {
-                    e.currentTarget.play().catch(() => undefined);
-                  }}
-                  className={`w-full h-full object-cover ${
-                    camera.mirrored ? '-scale-x-100' : ''
-                  }`}
-                />
-              ) : (
-                <div className="relative w-full h-full">
-                  {!imgBackdropFailed ? (
-                    <img
-                      src={COZY_BACKDROP_URL}
-                      alt="podcastHorizon cozy studio backdrop"
-                      referrerPolicy="no-referrer"
-                      onError={() => setImgBackdropFailed(true)}
-                      className="w-full h-full object-cover opacity-80"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#1B1512] via-[#101219] to-[#090A0F]" />
+        {/* Layer 1: Persistent Camera Container (Host stays mounted & Guest Star stays connected even in Solo Cam!) */}
+        <div className="absolute inset-0 flex bg-[#18100C]">
+          {/* Left / Full Host Camera Pane */}
+          <div
+            className={`relative h-full overflow-hidden bg-[#18100C] transition-all duration-300 ${
+              state.guestStar.enabled
+                ? 'w-1/2 border-r-[2px] border-[#2E1E16]'
+                : 'w-full'
+            }`}
+          >
+            {camera.status === 'active' ? (
+              <video
+                ref={camera.attachVideoRef}
+                autoPlay
+                playsInline
+                muted
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.play().catch(() => undefined);
+                }}
+                className={`w-full h-full object-cover ${
+                  camera.mirrored ? '-scale-x-100' : ''
+                }`}
+              />
+            ) : (
+              <div className="relative w-full h-full">
+                {!imgBackdropFailed ? (
+                  <img
+                    src={COZY_BACKDROP_URL}
+                    alt="podcastHorizon cozy studio backdrop"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgBackdropFailed(true)}
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#1B1512] via-[#101219] to-[#090A0F]" />
+                )}
+                <div className="absolute inset-0 bg-black/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-6 text-center">
+                  {camera.status === 'requesting' && (
+                    <div className="px-4 py-3 rounded-2xl bg-[#1C110C]/85 backdrop-blur-md border border-[#D4A373]/25 text-sm text-[#F6ECE2] max-w-xs shadow-[inset_0_1px_0_rgba(255,235,214,0.08)]">
+                      Waiting for camera permission…
+                    </div>
                   )}
-                  <div className="absolute inset-0 bg-black/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-4 text-center">
-                    {camera.status === 'requesting' && (
-                      <div className="px-3 py-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-xs text-zinc-200">
-                        Waiting for camera…
-                      </div>
-                    )}
-                    {camera.status === 'error' && (
+                  {camera.status === 'error' && (
+                    <div className="px-5 py-4 rounded-2xl bg-[#1C110C]/90 backdrop-blur-md border border-[#D4A373]/25 max-w-xs space-y-3 shadow-[inset_0_1px_0_rgba(255,235,214,0.08),0_12px_28px_rgba(0,0,0,0.5)]">
+                      <p className="text-xs text-[#E8D5C4] leading-relaxed">
+                        {camera.errorMessage}
+                      </p>
                       <button
                         type="button"
                         onClick={() => camera.startCamera()}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#C85A42] to-[#B0713E] hover:brightness-110 text-[#FFF8F2] text-xs font-semibold transition-all shadow-[0_6px_16px_rgba(200,90,66,0.3)] cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Enable Host Cam</span>
+                        <span>Enable Camera</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Face-Tracked AR Filter inside Left Host Pane */}
-              <FaceFilterOverlay
-                faceFilter={state.faceFilter}
-                facePose={faceTracker.pose}
-                isPortrait={isPortrait}
-                onDragAdjust={(offsetX, offsetY) =>
-                  onUpdateFilter({ offsetX, offsetY })
-                }
-              />
-            </div>
+            {/* Face-Tracked Wearable AR Gift Filters inside Host Pane */}
+            <FaceFilterOverlay
+              faceFilter={state.faceFilter}
+              facePose={faceTracker.pose}
+              isPortrait={isPortrait}
+              onDragAdjust={(offsetX, offsetY) =>
+                onUpdateFilter({ offsetX, offsetY })
+              }
+            />
+          </div>
 
-            {/* Right Half: Device 1 Guest Star Live Camera */}
-            <div className="relative h-full overflow-hidden bg-[#0E1018]">
+          {/* Right Guest Star Pane: stays mounted while joined so switching Solo Cam <-> 2-Cam is instant & never drops Guest */}
+          {keepGuestMounted && (
+            <div
+              aria-hidden={!state.guestStar.enabled}
+              className={
+                state.guestStar.enabled
+                  ? 'relative h-full w-1/2 opacity-100 overflow-hidden bg-[#18100C] transition-all duration-300'
+                  : 'absolute right-0 top-0 h-full w-0 opacity-0 pointer-events-none overflow-hidden'
+              }
+            >
               {(stageGuestPeer.guestStream ||
                 stageGuestPeer.guestFallbackFrame) &&
               !state.guestStar.guestCamOff ? (
@@ -650,42 +655,42 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               ) : (stageGuestPeer.guestStream ||
                   stageGuestPeer.guestFallbackFrame) &&
                 state.guestStar.guestCamOff ? (
-                <div className="w-full h-full bg-gradient-to-br from-[#161822] via-[#101218] to-[#090A0F] flex flex-col items-center justify-center p-4 text-center gap-2.5">
-                  <div className="w-16 h-16 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-lg font-display font-bold text-amber-200">
+                <div className="w-full h-full bg-gradient-to-br from-[#261812] via-[#1B110C] to-[#120B08] flex flex-col items-center justify-center p-4 text-center gap-2.5">
+                  <div className="w-16 h-16 rounded-full bg-[#D4A373]/18 border border-[#D4A373]/40 flex items-center justify-center text-lg font-display font-bold text-[#F6DEC0]">
                     {(state.guestStar.guestName || 'GS')
                       .slice(0, 2)
                       .toUpperCase()}
                   </div>
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-[#FBF4EC]">
                     {state.guestStar.guestName || 'Guest Star'}
                   </div>
-                  <div className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                  <div className="inline-flex items-center gap-1 text-[11px] text-[#CDB299]">
                     <CameraOff className="w-3.5 h-3.5" />
                     <span>Camera Paused</span>
                   </div>
                 </div>
               ) : (
-                <div className="w-full h-full bg-gradient-to-br from-[#161823] via-[#0F1118] to-[#090A0F] flex flex-col items-center justify-center p-4 text-center gap-3">
-                  <div className="w-14 h-14 rounded-full bg-white/5 border border-amber-400/30 flex items-center justify-center relative">
-                    <UserPlus className="w-6 h-6 text-amber-300" />
-                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 animate-ping" />
+                <div className="w-full h-full bg-gradient-to-br from-[#261812] via-[#1A100C] to-[#120B08] flex flex-col items-center justify-center p-4 text-center gap-3">
+                  <div className="w-14 h-14 rounded-full bg-[#2E1E16] border border-[#D4A373]/35 flex items-center justify-center relative">
+                    <UserPlus className="w-6 h-6 text-[#E6B88A]" />
+                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#D4A373] animate-ping" />
                   </div>
                   <div className="space-y-1 max-w-[180px]">
-                    <div className="text-xs font-display font-bold text-white">
+                    <div className="text-xs font-display font-bold text-[#FBF4EC]">
                       {state.guestStar.guestName || 'Guest Star'}
                     </div>
-                    <p className="text-[11px] text-zinc-400 leading-snug">
-                      Waiting for Device 1 to join via Guest Star link…
+                    <p className="text-[11px] text-[#CDB299] leading-snug">
+                      Waiting for Device 2 to join via Guest Star link…
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyGuestInvite}
-                    className="relative z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-[11px] font-medium text-amber-200 transition-colors cursor-pointer"
+                    className="relative z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2E1E16] hover:bg-[#3B261C] border border-[#D4A373]/30 text-[11px] font-medium text-[#F2CDA3] transition-colors cursor-pointer"
                   >
                     {guestInviteCopied ? (
                       <>
-                        <Check className="w-3 h-3 text-emerald-400" />
+                        <Check className="w-3 h-3 text-[#8CC084]" />
                         <span>Guest Link Copied</span>
                       </>
                     ) : (
@@ -699,118 +704,57 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               )}
 
               {/* TikTok-Style Guest Star Name Badge (Bottom-Right of Guest Pane, above action buttons) */}
-              <div
-                className={`absolute right-3 sm:right-4 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white shadow-lg max-w-[85%] ${
-                  isPortrait ? 'bottom-[74px]' : 'bottom-[76px]'
-                }`}
-              >
-                {state.guestStar.guestMuted || guestMicMutedSelf ? (
-                  <MicOff className="w-3 h-3 text-rose-400 shrink-0" />
-                ) : (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                )}
-                <span className="truncate">
-                  {state.guestStar.guestName || 'Guest Star'}
-                </span>
-              </div>
-            </div>
-
-            {/* Center Top Equalizer Bars Badge on Vertical Divider (just like TikTok Live Dual Cam) */}
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-20 px-2.5 py-1.5 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 flex items-end gap-[3px] ${
-                isPortrait ? 'top-[76px]' : 'top-4'
-              }`}
-            >
-              <span className="w-[2px] h-2.5 bg-white/85 rounded-full animate-pulse" />
-              <span className="w-[2px] h-4 bg-white rounded-full animate-pulse" />
-              <span className="w-[2px] h-2 bg-amber-300 rounded-full animate-pulse" />
-              <span className="w-[2px] h-3.5 bg-white/90 rounded-full animate-pulse" />
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="absolute inset-0 bg-[#0D0E14]">
-              {camera.status === 'active' ? (
-                <video
-                  ref={camera.attachVideoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  onLoadedMetadata={(e) => {
-                    e.currentTarget.play().catch(() => undefined);
-                  }}
-                  className={`w-full h-full object-cover ${
-                    camera.mirrored ? '-scale-x-100' : ''
+              {state.guestStar.enabled && (
+                <div
+                  className={`absolute right-3 sm:right-4 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#211510]/82 backdrop-blur-md border border-[#D4A373]/28 text-xs font-semibold text-[#FAF2EA] shadow-lg max-w-[85%] ${
+                    isPortrait ? 'bottom-[74px]' : 'bottom-[76px]'
                   }`}
-                />
-              ) : (
-                <div className="relative w-full h-full">
-                  {!imgBackdropFailed ? (
-                    <img
-                      src={COZY_BACKDROP_URL}
-                      alt="podcastHorizon cozy studio backdrop"
-                      referrerPolicy="no-referrer"
-                      onError={() => setImgBackdropFailed(true)}
-                      className="w-full h-full object-cover opacity-80"
-                    />
+                >
+                  {state.guestStar.guestMuted || guestMicMutedSelf ? (
+                    <MicOff className="w-3 h-3 text-[#E57D68] shrink-0" />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#1B1512] via-[#101219] to-[#090A0F]" />
+                    <span className="w-2 h-2 rounded-full bg-[#8CC084] shrink-0" />
                   )}
-                  <div className="absolute inset-0 bg-black/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-6 text-center">
-                    {camera.status === 'requesting' && (
-                      <div className="px-4 py-3 rounded-2xl bg-black/60 backdrop-blur-md border border-white/10 text-sm text-zinc-200 max-w-xs">
-                        Waiting for camera permission…
-                      </div>
-                    )}
-                    {camera.status === 'error' && (
-                      <div className="px-5 py-4 rounded-2xl bg-black/70 backdrop-blur-md border border-white/15 max-w-xs space-y-3">
-                        <p className="text-xs text-zinc-200 leading-relaxed">
-                          {camera.errorMessage}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => camera.startCamera()}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FF3B5C] hover:bg-[#ff5270] text-white text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Enable Camera</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <span className="truncate">
+                    {state.guestStar.guestName || 'Guest Star'}
+                  </span>
                 </div>
               )}
             </div>
+          )}
 
-            {/* Layer 1.5: Face-Tracked Wearable AR Gift Filters */}
-            <FaceFilterOverlay
-              faceFilter={state.faceFilter}
-              facePose={faceTracker.pose}
-              isPortrait={isPortrait}
-              onDragAdjust={(offsetX, offsetY) =>
-                onUpdateFilter({ offsetX, offsetY })
-              }
-            />
-          </>
-        )}
+          {/* Center Top Equalizer Bars Badge on Vertical Divider */}
+          {state.guestStar.enabled && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-20 px-2.5 py-1.5 rounded-lg bg-[#221610]/80 backdrop-blur-md border border-[#D4A373]/28 flex items-end gap-[3px] ${
+                isPortrait ? 'top-[76px]' : 'top-4'
+              }`}
+            >
+              <span className="w-[2px] h-2.5 bg-[#F4DFC8]/85 rounded-full animate-pulse" />
+              <span className="w-[2px] h-4 bg-[#FBF4EC] rounded-full animate-pulse" />
+              <span className="w-[2px] h-2 bg-[#D4A373] rounded-full animate-pulse" />
+              <span className="w-[2px] h-3.5 bg-[#F4DFC8]/90 rounded-full animate-pulse" />
+            </div>
+          )}
+        </div>
 
-        {/* Measured Top & Bottom Scrims */}
+        {/* Measured Warm Espresso Top & Bottom Scrims */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/75 via-black/30 to-transparent z-10"
+          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#120A07]/85 via-[#120A07]/35 to-transparent z-10"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] bg-gradient-to-t from-[#120A07]/90 via-[#120A07]/42 to-transparent z-10"
         />
 
-        {/* Layer 2: Top Broadcast HUD */}
+        {/* Layer 2: Top Broadcast HUD (Warm Cocoa & Caramel Theme) */}
         <div className="relative z-20 px-4 sm:px-5 pt-4 flex items-start justify-between gap-3">
           <div className="flex flex-col gap-2 min-w-0">
-            <div className="inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/12 max-w-full">
+            <div className="inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-full bg-[#241711]/84 backdrop-blur-xl border border-[#D4A373]/30 shadow-[inset_0_1px_0_rgba(255,235,214,0.08),0_10px_28px_rgba(10,5,3,0.48)] max-w-full">
               <div
-                className={`relative ${sz.hostAvatar} rounded-full overflow-hidden shrink-0 ring-2 ring-[#FF3B5C]`}
+                className={`relative ${sz.hostAvatar} rounded-full overflow-hidden shrink-0 ring-2 ring-[#D4A373]`}
               >
                 {!imgAvatarFailed ? (
                   <img
@@ -821,7 +765,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full bg-amber-500/30 flex items-center justify-center text-xs font-bold text-amber-200">
+                  <div className="w-full h-full bg-[#6B4228] flex items-center justify-center text-xs font-bold text-[#FAF2EA]">
                     pH
                   </div>
                 )}
@@ -830,16 +774,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span
-                    className={`font-display font-bold ${sz.hostName} text-white truncate`}
+                    className={`font-display font-bold ${sz.hostName} text-[#FBF4EC] truncate`}
                   >
                     {state.hostName}
                   </span>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#E6B88A]">
                     Host
                   </span>
                 </div>
                 <div
-                  className={`flex items-center gap-1.5 ${sz.hostMeta} text-zinc-300 font-mono tabular-nums`}
+                  className={`flex items-center gap-1.5 ${sz.hostMeta} text-[#DEC7B0] font-mono tabular-nums`}
                 >
                   <span>{formatCompact(state.likeCount)} likes</span>
                   <span aria-hidden="true">·</span>
@@ -850,7 +794,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
 
             <div className="flex flex-col items-start gap-1.5 pl-1">
               <div
-                className={`rounded-xl bg-black/45 backdrop-blur-sm font-medium text-amber-100/95 max-w-[320px] truncate ${sz.titleText}`}
+                className={`rounded-xl bg-[#241711]/80 backdrop-blur-md border border-[#D4A373]/24 shadow-[inset_0_1px_0_rgba(255,235,214,0.06)] font-medium text-[#F5E6D6] max-w-[320px] truncate ${sz.titleText}`}
               >
                 {state.streamTitle}
               </div>
@@ -862,9 +806,9 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.2 }}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/20 backdrop-blur-md border border-amber-400/30 text-xs text-amber-200 max-w-[320px]"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#4E301F]/80 backdrop-blur-md border border-[#D4A373]/35 text-xs text-[#F7E6D4] max-w-[320px]"
                   >
-                    <Music2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <Music2 className="w-3.5 h-3.5 text-[#E6B88A] shrink-0" />
                     <span className="truncate">
                       {state.nowPlaying.track} · {state.nowPlaying.artist}
                     </span>
@@ -880,7 +824,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               {SUGGESTED_SENDERS.slice(0, 3).map((viewer) => (
                 <div
                   key={viewer.name}
-                  className="w-7 h-7 rounded-full border-2 border-[#101218] flex items-center justify-center text-[10px] font-bold text-white shadow"
+                  className="w-7 h-7 rounded-full border-2 border-[#231610] flex items-center justify-center text-[10px] font-bold text-white shadow"
                   style={{ backgroundColor: viewer.color }}
                   title={viewer.name}
                 >
@@ -890,9 +834,9 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             </div>
 
             <div
-              className={`inline-flex items-center gap-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/12 font-mono tabular-nums text-white ${sz.viewerBadge}`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-[#241711]/84 backdrop-blur-xl border border-[#D4A373]/28 shadow-[inset_0_1px_0_rgba(255,235,214,0.06)] font-mono tabular-nums text-[#FBF4EC] ${sz.viewerBadge}`}
             >
-              <Eye className="w-4 h-4 text-zinc-300" />
+              <Eye className="w-4 h-4 text-[#DFC4AA]" />
               <motion.span
                 key={displayViewers}
                 initial={{ opacity: 0.75, y: -2 }}
@@ -906,12 +850,12 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             <div
               className={`inline-flex items-center gap-1.5 rounded-full font-bold tracking-wide uppercase ${sz.liveBadge} ${
                 state.isLive
-                  ? 'bg-[#FF3B5C] text-white shadow-[0_0_20px_rgba(255,59,92,0.45)]'
-                  : 'bg-zinc-800/90 text-zinc-300 border border-white/15'
+                  ? 'bg-[#B84A39] text-[#FFF7F2] border border-[#E28876]/35 shadow-[0_0_22px_rgba(184,74,57,0.45)]'
+                  : 'bg-[#2B1D16]/90 text-[#DEC7B0] border border-[#D4A373]/22'
               }`}
             >
               {state.isLive && (
-                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-[#FFF7F2] animate-pulse" />
               )}
               <span>{state.isLive ? 'LIVE' : 'STANDBY'}</span>
             </div>
@@ -933,9 +877,9 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: -32, scale: 0.92 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                className="inline-flex items-center gap-3 pl-2 pr-4 py-2 rounded-full backdrop-blur-md border border-white/18 shadow-2xl w-fit"
+                className="inline-flex items-center gap-3 pl-2 pr-4 py-2 rounded-full backdrop-blur-md border border-[#D4A373]/28 shadow-2xl w-fit"
                 style={{
-                  background: `linear-gradient(90deg, ${gift.accentHex}45 0%, rgba(16,18,24,0.86) 72%)`,
+                  background: `linear-gradient(90deg, ${gift.accentHex}42 0%, rgba(34,22,16,0.9) 72%)`,
                 }}
               >
                 <div
@@ -947,11 +891,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
 
                 <div className="min-w-0">
                   <div
-                    className={`${sz.giftSender} font-semibold text-white truncate max-w-[160px]`}
+                    className={`${sz.giftSender} font-semibold text-[#FBF4EC] truncate max-w-[160px]`}
                   >
                     {gift.sender}
                   </div>
-                  <div className={`${sz.giftSub} text-amber-100/95 truncate`}>
+                  <div className={`${sz.giftSub} text-[#E8CDB0] truncate`}>
                     sent {gift.giftName}
                   </div>
                 </div>
@@ -971,7 +915,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   initial={{ scale: 1.55, y: -2 }}
                   animate={{ scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 520, damping: 18 }}
-                  className={`font-display font-extrabold italic ${sz.giftCombo} text-amber-300 drop-shadow-[0_2px_8px_rgba(245,158,11,0.55)] font-mono tabular-nums pl-0.5`}
+                  className={`font-display font-extrabold italic ${sz.giftCombo} text-[#F3C892] drop-shadow-[0_2px_8px_rgba(212,163,115,0.5)] font-mono tabular-nums pl-0.5`}
                 >
                   x{gift.comboCount}
                 </motion.div>
@@ -982,7 +926,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
 
         {/* Layer 4: Responsive Bottom Chat + Q&A Overlay */}
         <div className={bottomLeftContainerClass}>
-          {/* Manual-Cue Q&A Spotlight Card */}
+          {/* Manual-Cue Q&A Spotlight Card (Warm Mocha Card) */}
           <AnimatePresence>
             {activeQa && (
               <motion.div
@@ -991,20 +935,20 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 12, scale: 0.96 }}
                 transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                className={`mb-3 rounded-2xl bg-[#14161F]/92 backdrop-blur-xl border border-amber-400/40 shadow-[0_14px_40px_rgba(0,0,0,0.6)] overflow-hidden ${
+                className={`mb-3 rounded-2xl bg-[#221610]/92 backdrop-blur-xl border border-[#D4A373]/45 shadow-[0_16px_42px_rgba(10,5,2,0.72)] overflow-hidden ${
                   isPortrait ? 'mr-14' : ''
                 }`}
               >
                 <div
-                  className={`px-3.5 py-2 bg-gradient-to-r from-amber-500/22 to-[#FF3B5C]/16 border-b border-white/10 flex items-center justify-between gap-2 ${sz.qaHeader}`}
+                  className={`px-3.5 py-2 bg-gradient-to-r from-[#7D4E2D]/40 to-[#4B2C1B]/35 border-b border-[#D4A373]/22 flex items-center justify-between gap-2 ${sz.qaHeader}`}
                 >
-                  <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#F0C99B]">
                     <Pin className="w-3.5 h-3.5" />
-                    <span>Q&A Spotlight · @{activeQa.author}</span>
+                    <span>Q&amp;A Spotlight · @{activeQa.author}</span>
                   </div>
-                  <span className="text-zinc-300">{activeQa.topic}</span>
+                  <span className="text-[#DFC7AE]">{activeQa.topic}</span>
                 </div>
-                <div className={`px-3.5 py-2.5 font-medium text-white ${sz.qaText}`}>
+                <div className={`px-3.5 py-2.5 font-medium text-[#FDF6EE] ${sz.qaText}`}>
                   {activeQa.question}
                 </div>
               </motion.div>
@@ -1024,7 +968,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
-                className={`flex items-start gap-2.5 bg-black/45 backdrop-blur-[4px] ${sz.chatBubble} w-fit max-w-full`}
+                className={`flex items-start gap-2.5 bg-[#1F140F]/72 backdrop-blur-md border border-[#D4A373]/14 ${sz.chatBubble} w-fit max-w-full`}
               >
                 <span
                   className={`mt-0.5 ${sz.chatAvatar} rounded-full shrink-0 flex items-center justify-center font-bold text-white`}
@@ -1033,24 +977,24 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   {msg.username.slice(0, 1).toUpperCase()}
                 </span>
 
-                <p className={`${sz.chatText} text-zinc-100 break-words`}>
+                <p className={`${sz.chatText} text-[#F9EFE5] break-words`}>
                   {msg.badge === 'host' && (
-                    <span className="mr-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wide">
+                    <span className="mr-1.5 text-[11px] font-bold text-[#E6B88A] uppercase tracking-wide">
                       Host
                     </span>
                   )}
                   {msg.badge === 'mod' && (
-                    <span className="mr-1.5 text-[11px] font-bold text-emerald-300 uppercase tracking-wide">
+                    <span className="mr-1.5 text-[11px] font-bold text-[#A5D6A7] uppercase tracking-wide">
                       Mod
                     </span>
                   )}
                   {msg.badge === 'top_fan' && (
-                    <span className="mr-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wide">
+                    <span className="mr-1.5 text-[11px] font-bold text-[#F3C892] uppercase tracking-wide">
                       Top Fan
                     </span>
                   )}
                   {msg.badge === 'gifter' && (
-                    <span className="mr-1.5 text-[11px] font-bold text-pink-300 uppercase tracking-wide">
+                    <span className="mr-1.5 text-[11px] font-bold text-[#F2B5D4] uppercase tracking-wide">
                       Gifter
                     </span>
                   )}
@@ -1061,11 +1005,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     {msg.username}
                   </span>
                   {msg.replyTo && (
-                    <span className="text-amber-300 font-medium mr-1.5">
+                    <span className="text-[#E6B88A] font-medium mr-1.5">
                       @{msg.replyTo}
                     </span>
                   )}
-                  <span className="text-white/95">{msg.text}</span>
+                  <span className="text-[#FBF4EC]/95">{msg.text}</span>
                 </p>
               </motion.div>
             ))}
@@ -1075,20 +1019,20 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           <div className="flex items-center gap-2.5">
             <form
               onSubmit={handleQuickSend}
-              className={`flex-1 flex items-center gap-2.5 px-4 rounded-full bg-black/55 backdrop-blur-md border border-white/15 ${sz.inputHeight}`}
+              className={`flex-1 flex items-center gap-2.5 px-4 rounded-full bg-[#241711]/82 backdrop-blur-md border border-[#D4A373]/28 ${sz.inputHeight}`}
             >
-              <MessageCircle className="w-4 h-4 text-zinc-400 shrink-0" />
+              <MessageCircle className="w-4 h-4 text-[#C9AE94] shrink-0" />
               <input
                 type="text"
                 value={quickComment}
                 onChange={(e) => setQuickComment(e.target.value)}
                 placeholder="Host reply in chat…"
-                className="w-full bg-transparent text-white placeholder:text-zinc-400 outline-none"
+                className="w-full bg-transparent text-[#FBF4EC] placeholder:text-[#B99E85] outline-none"
               />
               {quickComment.trim() && (
                 <button
                   type="submit"
-                  className="text-[#FF3B5C] hover:text-[#ff5d78] transition-colors cursor-pointer"
+                  className="text-[#E6B88A] hover:text-[#F5D6B3] transition-colors cursor-pointer"
                   aria-label="Send comment"
                 >
                   <Send className="w-4 h-4" />
@@ -1101,7 +1045,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTriggerBurst('sparkle', 6)}
-                  className={`${sz.actionBtn} rounded-full bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center text-amber-300 hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0`}
+                  className={`${sz.actionBtn} rounded-full bg-[#241711]/82 backdrop-blur-md border border-[#D4A373]/28 flex items-center justify-center text-[#E6B88A] hover:bg-[#342219] active:scale-95 transition-all cursor-pointer shrink-0`}
                   title="Send Sparkles"
                 >
                   <Sparkles className="w-5 h-5" />
@@ -1110,11 +1054,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <button
                   type="button"
                   onClick={handleStageShare}
-                  className={`${sz.actionBtn} rounded-full bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center text-zinc-100 hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0`}
+                  className={`${sz.actionBtn} rounded-full bg-[#241711]/82 backdrop-blur-md border border-[#D4A373]/28 flex items-center justify-center text-[#F5E6D6] hover:bg-[#342219] active:scale-95 transition-all cursor-pointer shrink-0`}
                   title={shareCopied ? 'Link copied!' : 'Copy stage link'}
                 >
                   {shareCopied ? (
-                    <Check className="w-5 h-5 text-emerald-400" />
+                    <Check className="w-5 h-5 text-[#8CC084]" />
                   ) : (
                     <Share2 className="w-5 h-5" />
                   )}
@@ -1123,10 +1067,10 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTriggerBurst('heart', 1)}
-                  className={`${sz.actionBtn} rounded-full bg-[#FF3B5C] hover:bg-[#ff5270] flex items-center justify-center text-white shadow-[0_4px_16px_rgba(255,59,92,0.45)] active:scale-90 transition-all cursor-pointer shrink-0`}
+                  className={`${sz.actionBtn} rounded-full bg-gradient-to-br from-[#C85A42] to-[#9E3F2C] hover:brightness-110 flex items-center justify-center text-[#FFF6F0] shadow-[0_4px_18px_rgba(184,74,57,0.45)] active:scale-90 transition-all cursor-pointer shrink-0`}
                   title="Tap Love"
                 >
-                  <Heart className="w-5 h-5 fill-white" />
+                  <Heart className="w-5 h-5 fill-current" />
                 </button>
               </>
             )}
@@ -1139,7 +1083,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             <button
               type="button"
               onClick={() => onTriggerBurst('sparkle', 6)}
-              className={`${sz.actionBtn} rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-amber-300 hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0`}
+              className={`${sz.actionBtn} rounded-full bg-[#241711]/82 backdrop-blur-md border border-[#D4A373]/28 flex items-center justify-center text-[#E6B88A] hover:bg-[#342219] active:scale-95 transition-all cursor-pointer shrink-0`}
               title="Send Sparkles"
             >
               <Sparkles className="w-5 h-5" />
@@ -1148,11 +1092,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             <button
               type="button"
               onClick={handleStageShare}
-              className={`${sz.actionBtn} rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-zinc-100 hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0`}
+              className={`${sz.actionBtn} rounded-full bg-[#241711]/82 backdrop-blur-md border border-[#D4A373]/28 flex items-center justify-center text-[#F5E6D6] hover:bg-[#342219] active:scale-95 transition-all cursor-pointer shrink-0`}
               title={shareCopied ? 'Link copied!' : 'Copy stage link'}
             >
               {shareCopied ? (
-                <Check className="w-5 h-5 text-emerald-400" />
+                <Check className="w-5 h-5 text-[#8CC084]" />
               ) : (
                 <Share2 className="w-5 h-5" />
               )}
@@ -1161,16 +1105,110 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             <button
               type="button"
               onClick={() => onTriggerBurst('heart', 1)}
-              className={`${sz.actionBtn} rounded-full bg-[#FF3B5C] hover:bg-[#ff5270] flex items-center justify-center text-white shadow-[0_4px_16px_rgba(255,59,92,0.45)] active:scale-90 transition-all cursor-pointer shrink-0`}
+              className={`${sz.actionBtn} rounded-full bg-gradient-to-br from-[#C85A42] to-[#9E3F2C] hover:brightness-110 flex items-center justify-center text-[#FFF6F0] shadow-[0_4px_18px_rgba(184,74,57,0.45)] active:scale-90 transition-all cursor-pointer shrink-0`}
               title="Tap Love"
             >
-              <Heart className="w-5 h-5 fill-white" />
+              <Heart className="w-5 h-5 fill-current" />
             </button>
           </div>
         )}
 
         {/* Layer 5: Floating Love & Reaction Particles + Screen Double-Tap Pops */}
         <ReactionOverlay bursts={recentBursts} tapPops={tapPops} />
+
+        {/* Tap-to-unmute BGM helper when browser autoplay policy blocks remote audio start during Live */}
+        {ytAudioBlocked &&
+          showScene === 'live' &&
+          state.ambientAudio.enabled && (
+            <button
+              type="button"
+              onClick={() => youtubeAudioEngine.unlock()}
+              className="absolute top-20 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#D4A373] hover:bg-[#E0B589] text-[#1A100B] text-xs font-bold shadow-[0_12px_32px_rgba(10,5,2,0.55)] cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>Tap untuk Aktifkan Musik</span>
+            </button>
+          )}
+
+        {/* Layer 6: Clean Broadcast Intro (Starting Soon Loop) & Animated Outro Transition (Thanks for Listening) */}
+        <AnimatePresence mode="wait">
+          {showScene === 'starting_soon' && (
+            <motion.div
+              key="scene-starting-soon"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, scale: 1.05, filter: 'blur(8px)' }}
+              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-0 z-40 bg-[#1B110C] overflow-hidden flex items-center justify-center"
+            >
+              {isPortrait && (
+                <video
+                  src={INTRO_STARTING_SOON_VIDEO_URL}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-65"
+                />
+              )}
+              <SceneVideoPlayer
+                src={INTRO_STARTING_SOON_VIDEO_URL}
+                active={showScene === 'starting_soon'}
+                muted={sceneVideoMuted}
+                unlockSignal={sceneUnlockSignal}
+                className={
+                  isPortrait
+                    ? 'relative z-10 w-full h-full object-contain drop-shadow-[0_24px_60px_rgba(10,5,2,0.85)]'
+                    : 'relative z-10 w-full h-full object-cover'
+                }
+              />
+            </motion.div>
+          )}
+
+          {showScene === 'outro' && (
+            <motion.div
+              key="scene-outro"
+              initial={{ opacity: 0, scale: 1.09, filter: 'blur(10px)' }}
+              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 z-40 bg-[#1B110C] overflow-hidden flex items-center justify-center"
+            >
+              {/* Cinematic Warm Caramel Shimmer Curtain Wipe on Transition into Outro */}
+              <motion.div
+                aria-hidden="true"
+                initial={{ x: '-110%', opacity: 0.85 }}
+                animate={{ x: '130%', opacity: 0 }}
+                transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 w-2/3 z-30 bg-gradient-to-r from-transparent via-[#E6B88A]/35 to-transparent skew-x-[-14deg]"
+              />
+
+              {isPortrait && (
+                <video
+                  src={OUTRO_THANK_YOU_VIDEO_URL}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-65"
+                />
+              )}
+              <SceneVideoPlayer
+                src={OUTRO_THANK_YOU_VIDEO_URL}
+                active={showScene === 'outro'}
+                muted={sceneVideoMuted}
+                unlockSignal={sceneUnlockSignal}
+                className={
+                  isPortrait
+                    ? 'relative z-10 w-full h-full object-contain drop-shadow-[0_24px_60px_rgba(10,5,2,0.85)]'
+                    : 'relative z-10 w-full h-full object-cover'
+                }
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
